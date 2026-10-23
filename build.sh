@@ -22,7 +22,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
-podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$out:/out" \
+# APT_PROXY (z. B. http://10.91.0.20:3142): Paket-Cache für apt im Container
+podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$out:/out" -e http_proxy="${APT_PROXY:-}" \
 	-e VERSION="$version" -e ABI="$abi" "docker.io/library/debian:$suite" sh -euc '
 	export DEBIAN_FRONTEND=noninteractive
 	apt="apt-get -qq -y --no-install-recommends"
