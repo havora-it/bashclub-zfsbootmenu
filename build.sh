@@ -1,0 +1,75 @@
+#!/bin/sh
+# Baut ein signiertes ZFSBootMenu-Image aus Debian-Kernel und den OpenZFS-
+# Paketen von bashclub-zfs-kernel, in einem Container debian:<suite>
+# (neue Debian-Versionen wie forky: andere Suite, Kernel-ABI und Pakete daraus).
+#
+#   build.sh <suite> <zbm-version> <kernel-abi> <deb-verzeichnis> <schlüssel> <ausgabe>
+#   z. B. build.sh trixie 3.1.0 6.12.113+deb13-amd64 /root/out /root/keys /root/zbm-out
+#
+# <deb-verzeichnis>: Pakete aus bashclub-zfs-kernel (openzfs-*, Module)
+# <schlüssel>: signing_key.pem, signing_key.x509 (MOK, wie für die Module)
+# Ergebnis: zfsbootmenu.EFI (signiert, für shim als grubx64.efi),
+# vmlinuz-bootmenu und initramfs-bootmenu.img (BIOS über syslinux),
+# SHA256SUMS. Die Prüfsumme des Quelltexts steht in versions/.
+set -eu
+suite=$1
+version=$2
+abi=$3
+debs=$(cd "$4" && pwd)
+keys=$(cd "$5" && pwd)
+out=$6
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+
+podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$out:/out" \
+	-e VERSION="$version" -e ABI="$abi" "docker.io/library/debian:$suite" sh -euc '
+	export DEBIAN_FRONTEND=noninteractive
+	apt="apt-get -qq -y --no-install-recommends"
+	apt-get update -qq
+	$apt install ca-certificates curl make sbsigntool openssl \
+		libsort-versions-perl libboolean-perl libyaml-pp-perl fzf mbuffer kexec-tools \
+		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils >/dev/null
+	# Debian-Kernel (von Debian signiert) und unsere Module dazu
+	$apt install "linux-image-$ABI" >/dev/null
+	cd /debs
+	$apt install ./openzfs-zfs-modules-"$ABI"_*.deb ./openzfs-zfsutils_*.deb ./openzfs-zfs-dracut_*.deb \
+		./openzfs-libnvpair3_*.deb ./openzfs-libuutil3_*.deb ./openzfs-libzfs7_*.deb \
+		./openzfs-libzfsbootenv1_*.deb ./openzfs-libzpool7_*.deb >/dev/null
+
+	mkdir -p /build && cd /build
+	curl -sfLO "https://github.com/zbm-dev/zfsbootmenu/archive/refs/tags/v$VERSION.tar.gz"
+	sha256sum -c "/src/versions/zfsbootmenu-$VERSION.sha256" >/dev/null
+	tar xzf "v$VERSION.tar.gz"
+	make -s -C "zfsbootmenu-$VERSION" core dracut >/dev/null
+
+	# Ohne BootMountPoint hängt generate-zbm nichts ein, schreibt direkt nach ImageDir
+	mkdir -p /esp/EFI/zbm
+	cat >/etc/zfsbootmenu/config.yaml <<C
+Global:
+  ManageImages: true
+  DracutConfDir: /etc/zfsbootmenu/dracut.conf.d
+Components:
+  ImageDir: /esp/EFI/zbm
+  Versions: false
+  Enabled: true
+EFI:
+  ImageDir: /esp/EFI/zbm
+  Versions: false
+  Enabled: true
+Kernel:
+  CommandLine: quiet loglevel=0
+C
+	generate-zbm --kernel "/boot/vmlinuz-$ABI" --kver "$ABI" >/build/generate.log 2>&1 || { tail -30 /build/generate.log; exit 1; }
+	ls -l /esp/EFI/zbm
+
+	# Signieren für shim (MOK): derselbe Schlüssel wie für die Module
+	openssl x509 -inform DER -in /keys/signing_key.x509 -out /build/cert.pem
+	sbsign --key /keys/signing_key.pem --cert /build/cert.pem \
+		--output /out/zfsbootmenu.EFI /esp/EFI/zbm/vmlinuz.EFI >/dev/null
+	sbverify --cert /build/cert.pem /out/zfsbootmenu.EFI
+	cp /esp/EFI/zbm/vmlinuz-bootmenu /esp/EFI/zbm/initramfs-bootmenu.img /out/
+	cd /out && sha256sum zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img >SHA256SUMS
+	zfs version | head -1
+'
+ls -l "$out"
