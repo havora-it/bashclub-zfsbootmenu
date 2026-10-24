@@ -32,7 +32,7 @@ podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$
 	apt-get update -qq
 	$apt install ca-certificates curl make sbsigntool openssl \
 		libsort-versions-perl libboolean-perl libyaml-pp-perl fzf mbuffer kexec-tools \
-		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm memtest86+ >/dev/null
+		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm memtest86+ efibootmgr >/dev/null
 	# Debian-Kernel (von Debian signiert) und unsere Module dazu
 	$apt install "linux-image-$ABI" >/dev/null
 	cd /debs
@@ -50,6 +50,19 @@ podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$
 	rsvg-convert -w 640 --background-color=black /src/branding/bashclub-logo-horizontal-dark.svg \
 		| pngtopnm -mix -background black | ppmtobmp -bpp 24 >/etc/zfsbootmenu/splash.bmp
 
+	# Speichertest im Power-Menü (Strg+X): BootNext auf den UEFI-Eintrag
+	# „bashclub memtest“; Skript und efibootmgr ins Image
+	install -D -m 0755 /src/zbm/bashclub-memtest /libexec/bashclub-memtest
+	mkdir -p /etc/zfsbootmenu/dracut.conf.d
+	echo "install_items+=\" /libexec/bashclub-memtest /usr/bin/efibootmgr \"" >/etc/zfsbootmenu/dracut.conf.d/bashclub.conf
+	menu=/usr/share/zfsbootmenu/libexec/zpowermenu
+	sed -i "/^if execute=/i if [ -x /libexec/bashclub-memtest ] \&\& /libexec/bashclub-memtest --check; then\n    PROMPT+=(\"/libexec/bashclub-memtest:Speichertest / Memory test (memtest86+)\")\nfi\n" "$menu"
+	grep -q bashclub-memtest "$menu" || { echo "zpowermenu nicht angepasst"; exit 1; }
+
+	# Farbschema für das Textmenü (Konsolenpalette, siehe hooks/)
+	mkdir -p /etc/zfsbootmenu/hooks/early-setup.d
+	install -m 0755 /src/hooks/early-setup.d/10-bashclub-colors /etc/zfsbootmenu/hooks/early-setup.d/
+
 	# Ohne BootMountPoint hängt generate-zbm nichts ein, schreibt direkt nach ImageDir
 	mkdir -p /esp/EFI/zbm
 	cat >/etc/zfsbootmenu/config.yaml <<C
@@ -66,7 +79,7 @@ EFI:
   Enabled: true
   SplashImage: /etc/zfsbootmenu/splash.bmp
 Kernel:
-  CommandLine: quiet loglevel=0
+  CommandLine: quiet loglevel=0 zbm.timeout=3
 C
 	generate-zbm --kernel "/boot/vmlinuz-$ABI" --kver "$ABI" >/build/generate.log 2>&1 || { tail -30 /build/generate.log; exit 1; }
 	ls -l /esp/EFI/zbm
