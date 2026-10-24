@@ -4,6 +4,12 @@
 set -e
 case "$1" in
 configure | triggered)
+	# Im Installer (bashclub-install, chroot): Er richtet die ESPs danach
+	# selbst mit bashclub-zbm-update --install ein
+	if [ -n "${BASHCLUB_INSTALL:-}" ]; then
+		echo "bashclub-zfsbootmenu: ESPs richtet bashclub-install ein"
+		exit 0
+	fi
 	rc=0
 	bashclub-zbm-update || rc=$?
 	case $rc in
