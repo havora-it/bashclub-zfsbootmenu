@@ -1,0 +1,49 @@
+# ZFSBootMenu-Image bauen (Debian-Kernel + OpenZFS aus apt.bashclub.org,
+# bashclub-Startbild und -Farben, Speichertest), mit dem bashclub-Schlüssel
+# signieren und die Dateien nach Pulp legen (bis es das Paket
+# bashclub-zfsbootmenu gibt, Ticket #1). Push auf main → testing.
+# Variablen der Orga: PULP_ZBM_REPO_TESTING (File-Repository in Pulp).
+name: ZFSBootMenu
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: bashclub-kvm
+    env:
+      APT_PROXY: http://10.91.0.20:3142
+    steps:
+      - uses: actions/checkout@v4
+      - name: CI-Skripte
+        run: git clone -q --depth 1 https://code.bashclub.org/bashclub/bashclub-ci.git .ci
+      - name: OpenZFS-Pakete aus apt.bashclub.org (testing)
+        run: |
+          . ./versions/current
+          rm -rf .debs
+          sh .ci/ci/fetch-debs.sh "$SUITE" testing .debs "openzfs-zfs-modules-$KERNEL_ABI" openzfs-zfsutils \
+            openzfs-zfs-dracut openzfs-libnvpair3 openzfs-libuutil3 openzfs-libzfs7 openzfs-libzfsbootenv1 \
+            openzfs-libzpool7
+      - name: Bauen und signieren
+        env:
+          MOK_KEY: ${{ secrets.MOK_KEY }}
+        run: |
+          . ./versions/current
+          umask 077
+          mkdir -p .keys
+          printf '%s\n' "$MOK_KEY" >.keys/signing_key.pem
+          cp .ci/keys/bashclub-mok-test.der .keys/signing_key.x509
+          trap 'rm -rf .keys' EXIT
+          umask 022
+          sh build.sh "$SUITE" "$ZBM_VERSION" "$KERNEL_ABI" .debs .keys out
+      - name: Nach Pulp (testing)
+        env:
+          PULP_URL: ${{ secrets.PULP_URL }}
+          PULP_USER: ${{ secrets.PULP_USER }}
+          PULP_PASSWORD: ${{ secrets.PULP_PASSWORD }}
+          REPO: ${{ vars.PULP_ZBM_REPO_TESTING }}
+        run: |
+          cd out
+          sh ../.ci/ci/pulp.sh file "$REPO" zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img \
+            memtest86+x64.efi memtest86+x64.bin SHA256SUMS

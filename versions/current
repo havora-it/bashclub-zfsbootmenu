@@ -1,0 +1,4 @@
+# Was die CI baut; KERNEL_ABI wie in bashclub-zfs-kernel/versions/current
+SUITE=trixie
+ZBM_VERSION=3.1.0
+KERNEL_ABI=6.12.113+deb13-amd64
