@@ -8,9 +8,11 @@
 #
 # <deb-verzeichnis>: Pakete aus bashclub-zfs-kernel (openzfs-*, Module)
 # <schlüssel>: signing_key.pem, signing_key.x509 (MOK, wie für die Module)
-# Ergebnis: zfsbootmenu.EFI (signiert, für shim als grubx64.efi),
-# vmlinuz-bootmenu und initramfs-bootmenu.img (BIOS über syslinux),
-# SHA256SUMS. Die Prüfsumme des Quelltexts steht in versions/.
+# Ergebnis: zfsbootmenu.EFI (signiert, für shim als grubx64.efi, mit
+# bashclub-Logo als Startbild), vmlinuz-bootmenu und initramfs-bootmenu.img
+# (BIOS über syslinux), memtest86+x64.efi (signiert, eigener Booteintrag über
+# shim) und memtest86+x64.bin (BIOS), SHA256SUMS. Die Prüfsumme des
+# ZBM-Quelltexts steht in versions/.
 set -eu
 suite=$1
 version=$2
@@ -30,7 +32,7 @@ podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$
 	apt-get update -qq
 	$apt install ca-certificates curl make sbsigntool openssl \
 		libsort-versions-perl libboolean-perl libyaml-pp-perl fzf mbuffer kexec-tools \
-		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils >/dev/null
+		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm memtest86+ >/dev/null
 	# Debian-Kernel (von Debian signiert) und unsere Module dazu
 	$apt install "linux-image-$ABI" >/dev/null
 	cd /debs
@@ -43,6 +45,10 @@ podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$
 	sha256sum -c "/src/versions/zfsbootmenu-$VERSION.sha256" >/dev/null
 	tar xzf "v$VERSION.tar.gz"
 	make -s -C "zfsbootmenu-$VERSION" core dracut >/dev/null
+
+	# Startbild: bashclub-Logo auf Schwarz (der Stub zeichnet es mittig vor ZBM)
+	rsvg-convert -w 640 --background-color=black /src/branding/bashclub-logo-horizontal-dark.svg \
+		| pngtopnm -mix -background black | ppmtobmp -bpp 24 >/etc/zfsbootmenu/splash.bmp
 
 	# Ohne BootMountPoint hängt generate-zbm nichts ein, schreibt direkt nach ImageDir
 	mkdir -p /esp/EFI/zbm
@@ -58,6 +64,7 @@ EFI:
   ImageDir: /esp/EFI/zbm
   Versions: false
   Enabled: true
+  SplashImage: /etc/zfsbootmenu/splash.bmp
 Kernel:
   CommandLine: quiet loglevel=0
 C
@@ -69,8 +76,14 @@ C
 	sbsign --key /keys/signing_key.pem --cert /build/cert.pem \
 		--output /out/zfsbootmenu.EFI /esp/EFI/zbm/vmlinuz.EFI >/dev/null
 	sbverify --cert /build/cert.pem /out/zfsbootmenu.EFI
+	# Speichertest: Debians memtest86+ mit demselben Schlüssel, startet über shim
+	sbsign --key /keys/signing_key.pem --cert /build/cert.pem \
+		--output /out/memtest86+x64.efi /boot/memtest86+x64.efi >/dev/null
+	sbverify --cert /build/cert.pem /out/memtest86+x64.efi
+	cp /boot/memtest86+x64.bin /out/
+	objdump -h /out/zfsbootmenu.EFI | grep -q "\.splash" || { echo "Startbild fehlt im Image"; exit 1; }
 	cp /esp/EFI/zbm/vmlinuz-bootmenu /esp/EFI/zbm/initramfs-bootmenu.img /out/
-	cd /out && sha256sum zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img >SHA256SUMS
+	cd /out && sha256sum zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img memtest86+x64.efi memtest86+x64.bin >SHA256SUMS
 	zfs version | head -1
 '
 ls -l "$out"

@@ -19,10 +19,12 @@ Läuft vollständig in einem Container `debian:<suite>`. Neue Debian-Versionen w
 
 1. Debian-Kernel und die OpenZFS-Pakete aus `<deb-verzeichnis>` installieren, einschließlich `openzfs-zfs-dracut`.
 2. ZFSBootMenu aus dem Quelltext (`make core dracut`), Tarball geprüft gegen `versions/zfsbootmenu-<version>.sha256`.
-3. `generate-zbm` erzeugt das EFI-Image (systemd-boot-Stub) sowie Kernel und initramfs für den BIOS-Weg.
-4. `sbsign` mit dem MOK-Schlüssel, `sbverify` prüft.
+3. `generate-zbm` erzeugt das EFI-Image (systemd-boot-Stub, mit dem bashclub-Logo aus `branding/` als Startbild `SplashImage`) sowie Kernel und initramfs für den BIOS-Weg.
+4. `sbsign` mit dem MOK-Schlüssel, `sbverify` prüft. Ebenso für Debians memtest86+: Der Installer legt es als eigenen UEFI-Booteintrag hinter shim ab, damit der Speichertest auch mit Secure Boot startet.
 
-Ergebnis: `zfsbootmenu.EFI` (signiert, für shim als `grubx64.efi`), `vmlinuz-bootmenu`, `initramfs-bootmenu.img`, `SHA256SUMS`.
+Ergebnis: `zfsbootmenu.EFI` (signiert, für shim als `grubx64.efi`), `vmlinuz-bootmenu`, `initramfs-bootmenu.img`, `memtest86+x64.efi` (signiert), `memtest86+x64.bin` (BIOS), `SHA256SUMS`.
+
+Im ZBM-Menü führt **Strg+P** (Power-Menü) zu „Reboot to UEFI Firmware“; in der Recovery-Shell gibt es dafür `firmware-setup`.
 
 **Stand 2026-10-23:** ZBM 3.1.0 mit OpenZFS 2.4.4 und Kernel 6.12.113+deb13 gebaut und signiert (`sbverify`: OK). Der Boot unter Secure Boot wird mit dem Installer aus `bashclub-debian` geprüft.
 
