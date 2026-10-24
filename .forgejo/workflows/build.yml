@@ -9,6 +9,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # nachts: nur bauen, wenn sich die Eingangspakete in apt testing geändert haben
+  schedule:
+    - cron: "30 2 * * *"
 
 jobs:
   build:
@@ -19,7 +22,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: CI-Skripte
         run: git clone -q --depth 1 https://code.bashclub.org/bashclub/bashclub-ci.git .ci
+      - name: Neubau nötig?
+        id: check
+        run: |
+          . ./versions/current
+          (python3 .ci/ci/apt-versions.py "https://apt.bashclub.org/testing/dists/$SUITE/main/binary-amd64/Packages" \
+            openzfs-zfsutils "openzfs-zfs-modules-$KERNEL_ABI"; echo "ZBM_VERSION=$ZBM_VERSION") >.inputs
+          cat .inputs
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && curl -fsS -A bashclub-ci https://repo.bashclub.org/zbm/testing/INPUTS | cmp -s - .inputs; then
+            echo "Eingangspakete unverändert, kein Neubau"
+            echo "build=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "build=true" >>"$GITHUB_OUTPUT"
+          fi
       - name: OpenZFS-Pakete aus apt.bashclub.org (testing)
+        if: steps.check.outputs.build == 'true'
         run: |
           . ./versions/current
           rm -rf .debs
@@ -27,6 +44,7 @@ jobs:
             openzfs-zfs-dracut openzfs-libnvpair3 openzfs-libuutil3 openzfs-libzfs7 openzfs-libzfsbootenv1 \
             openzfs-libzpool7
       - name: Bauen und signieren
+        if: steps.check.outputs.build == 'true'
         env:
           MOK_KEY: ${{ secrets.MOK_KEY }}
         run: |
@@ -39,11 +57,13 @@ jobs:
           umask 022
           sh build.sh "$SUITE" "$ZBM_VERSION" "$KERNEL_ABI" .debs .keys out
       - name: Paket bauen
+        if: steps.check.outputs.build == 'true'
         run: |
           . ./versions/current
           rm -rf .pkg
           BUILD_NUMBER=${{ github.run_number }} sh package.sh "$SUITE" out .pkg
       - name: Paket nach apt testing
+        if: steps.check.outputs.build == 'true'
         env:
           PULP_URL: ${{ secrets.PULP_URL }}
           PULP_USER: ${{ secrets.PULP_USER }}
@@ -54,7 +74,7 @@ jobs:
           git clone -q --depth 1 --branch v1 https://code.bashclub.org/bashclub/ci-tools.git .ci-tools
           DEB_DISTS=$SUITE RPM_TARGETS= bash .ci-tools/pulp-publish/pulp-publish.sh testing .pkg
       - name: Alte Versionen aus apt testing entfernen
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        if: ${{ steps.check.outputs.build == 'true' && !startsWith(github.ref, 'refs/tags/') }}
         env:
           PULP_URL: ${{ secrets.PULP_URL }}
           PULP_USER: ${{ secrets.PULP_USER }}
@@ -62,6 +82,7 @@ jobs:
           PULP_SIGNING_SERVICE: ${{ secrets.PULP_SIGNING_SERVICE }}
         run: python3 .ci/ci/pulp-prune.py deb-testing 3 bashclub-zfsbootmenu
       - name: Dateien nach Pulp (testing)
+        if: steps.check.outputs.build == 'true'
         env:
           PULP_URL: ${{ secrets.PULP_URL }}
           PULP_USER: ${{ secrets.PULP_USER }}
@@ -70,3 +91,5 @@ jobs:
           cd out
           sh ../.ci/ci/pulp.sh file zbm-testing zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img \
             memtest86+x64.efi memtest86+x64.bin SHA256SUMS
+          cp ../.inputs INPUTS
+          sh ../.ci/ci/pulp.sh file zbm-testing INPUTS
