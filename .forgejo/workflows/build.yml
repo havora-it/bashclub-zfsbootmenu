@@ -9,7 +9,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # nachts: nur bauen, wenn sich die Eingangspakete in apt testing geändert haben
+  # nachts: nur bauen, wenn sich die Eingangspakete geändert haben (OpenZFS und
+  # Kernel-ABI aus apt testing, memtest86+ aus Debian)
   schedule:
     - cron: "30 2 * * *"
 
@@ -31,7 +32,10 @@ jobs:
             "https://apt.bashclub.org/testing/dists/$SUITE/main/binary-amd64/Packages")
           echo "KERNEL_ABI=$KERNEL_ABI" >>"$GITHUB_ENV"
           (python3 .ci/ci/apt-versions.py "https://apt.bashclub.org/testing/dists/$SUITE/main/binary-amd64/Packages" \
-            openzfs-zfsutils "openzfs-zfs-modules-$KERNEL_ABI"; echo "ZBM_VERSION=$ZBM_VERSION") >.inputs
+            openzfs-zfsutils "openzfs-zfs-modules-$KERNEL_ABI"
+            # Speichertest aus Debian (im Paket signiert): neue Version → neues Paket
+            python3 .ci/ci/apt-versions.py "https://deb.debian.org/debian/dists/$SUITE/main/binary-amd64/Packages.xz" memtest86+
+            echo "ZBM_VERSION=$ZBM_VERSION") >.inputs
           cat .inputs
           if [ "$GITHUB_EVENT_NAME" = schedule ] && curl -fsS -A bashclub-ci https://repo.bashclub.org/zbm/testing/INPUTS | cmp -s - .inputs; then
             echo "Eingangspakete unverändert, kein Neubau"
