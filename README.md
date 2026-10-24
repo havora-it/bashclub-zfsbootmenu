@@ -28,9 +28,22 @@ Im ZBM-Menü öffnet **Strg+X** das Power-Menü: „Reboot to UEFI Firmware“ u
 
 **Stand 2026-10-23:** ZBM 3.1.0 mit OpenZFS 2.4.4 und Kernel 6.12.113+deb13 gebaut und signiert (`sbverify`: OK). Der Boot unter Secure Boot wird mit dem Installer aus `bashclub-debian` geprüft.
 
+## Paket bashclub-zfsbootmenu
+
+`package.sh <suite> <build-ergebnis> <ausgabe>` baut aus dem Ergebnis von `build.sh` das Paket, Version `<ZBM>+zfs<OpenZFS>+deb<n>+b<Zähler>` (z. B. `3.1.0+zfs2.4.4+deb13+b5`; die CI setzt die Laufnummer als Zähler, so ist jeder Neubau ein Update). Inhalt: die Dateien unter `/usr/lib/bashclub-zfsbootmenu/` und das Werkzeug `bashclub-zbm-update` (`package/`).
+
+`bashclub-zbm-update` läuft nach jeder Installation und Aktualisierung des Pakets und, per dpkg-Trigger, wenn sich `shim-signed` oder `grub-efi-amd64-signed` ändern:
+
+- **ESPs:** alle Partitionen vom Typ ESP auf den Platten des Pools mit `bootfs`, also auch eine nach dem Tausch einer Mirror-Platte neu eingerichtete.
+- **Je ESP:** `EFI/bashclub/` (shim, mmx64, ZBM als `grubx64.efi`), `EFI/BOOT/` als Rückfall ohne NVRAM-Eintrag, `EFI/memtest/` (shim → Debians signiertes GRUB → memtest86+), `zfsbootmenu/` und – wenn die ESP für BIOS eingerichtet ist – `syslinux/syslinux.cfg` und `memtest/`. Jede Datei wird neben dem Ziel geschrieben und dann umbenannt.
+- **Rückfall:** Weicht das ZBM auf der ESP vom neuen ab, wandert der alte Stand vorher nach `EFI/bashclub-backup/` bzw. `zfsbootmenu/backup/`; Booteintrag „bashclub <n> (vorige Version)“, unter BIOS beim Start Umschalt halten und `backup` eintippen.
+- **Booteinträge:** fehlende Einträge („bashclub <n>“, Rückfall, „bashclub memtest“) kommen ans Ende der Bootreihenfolge, die Reihenfolge des Admins bleibt; nur der Installer (`--install`) stellt „bashclub <n>“ nach vorn.
+- `bashclub-zbm-update --list` zeigt Stand und Einträge, ohne etwas zu ändern. Rückgabe: 0 alles aktuell, 1 eine ESP gescheitert, 2 keine aktualisiert, 3 kein Boot-Pool.
+
+Schon installierte Systeme ohne Paket (Prototyp-ISOs bis Oktober 2026): `apt install bashclub-zfsbootmenu` übernimmt die ESPs; der bisherige Stand bleibt als Rückfall.
+
 ## Offen
 
-- Debian-Paket `bashclub-zfsbootmenu`: Image ausrollen, alle ESPs synchron halten, vorheriges Image als Rückfall-Booteintrag behalten, shim und Booteinträge einrichten, syslinux für BIOS.
 - Hooks für den Probe-Boot (aus Spike B von Freehold Office), Watchdog.
 - CI: Neubau bei jedem ZBM-, OpenZFS- und Kernel-Release; arm64.
 

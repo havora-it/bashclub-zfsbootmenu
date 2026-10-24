@@ -1,8 +1,9 @@
 # ZFSBootMenu-Image bauen (Debian-Kernel + OpenZFS aus apt.bashclub.org,
 # bashclub-Startbild und -Farben, Speichertest), mit dem bashclub-Schlüssel
-# signieren und die Dateien nach Pulp legen (bis es das Paket
-# bashclub-zfsbootmenu gibt, Ticket #1). Push auf main → testing, Pulp-Repository
-# zbm-testing, öffentlich unter https://repo.bashclub.org/zbm/testing/.
+# signieren, als Paket bashclub-zfsbootmenu (mit bashclub-zbm-update, Version
+# mit Build-Zähler) nach apt testing; die Dateien zusätzlich nach Pulp
+# zbm-testing (https://repo.bashclub.org/zbm/testing/), solange die ISO sie
+# von dort holt. Push auf main → testing.
 name: ZFSBootMenu
 on:
   push:
@@ -37,7 +38,22 @@ jobs:
           trap 'rm -rf .keys' EXIT
           umask 022
           sh build.sh "$SUITE" "$ZBM_VERSION" "$KERNEL_ABI" .debs .keys out
-      - name: Nach Pulp (testing)
+      - name: Paket bauen
+        run: |
+          . ./versions/current
+          rm -rf .pkg
+          BUILD_NUMBER=${{ github.run_number }} sh package.sh "$SUITE" out .pkg
+      - name: Paket nach apt testing
+        env:
+          PULP_URL: ${{ secrets.PULP_URL }}
+          PULP_USER: ${{ secrets.PULP_USER }}
+          PULP_PASSWORD: ${{ secrets.PULP_PASSWORD }}
+          PULP_SIGNING_SERVICE: ${{ secrets.PULP_SIGNING_SERVICE }}
+        run: |
+          . ./versions/current
+          git clone -q --depth 1 --branch v1 https://code.bashclub.org/bashclub/ci-tools.git .ci-tools
+          DEB_DISTS=$SUITE RPM_TARGETS= bash .ci-tools/pulp-publish/pulp-publish.sh testing .pkg
+      - name: Dateien nach Pulp (testing)
         env:
           PULP_URL: ${{ secrets.PULP_URL }}
           PULP_USER: ${{ secrets.PULP_USER }}

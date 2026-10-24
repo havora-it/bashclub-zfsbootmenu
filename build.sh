@@ -11,7 +11,7 @@
 # Ergebnis: zfsbootmenu.EFI (signiert, für shim als grubx64.efi, mit
 # bashclub-Logo als Startbild), vmlinuz-bootmenu und initramfs-bootmenu.img
 # (BIOS über syslinux), memtest86+x64.efi (signiert, eigener Booteintrag über
-# shim) und memtest86+x64.bin (BIOS), SHA256SUMS. Die Prüfsumme des
+# shim) und memtest86+x64.bin (BIOS), SHA256SUMS, VERSION (für package.sh). Die Prüfsumme des
 # ZBM-Quelltexts steht in versions/.
 set -eu
 suite=$1
@@ -96,6 +96,8 @@ C
 	cp /boot/memtest86+x64.bin /out/
 	objdump -h /out/zfsbootmenu.EFI | grep -q "\.splash" || { echo "Startbild fehlt im Image"; exit 1; }
 	cp /esp/EFI/zbm/vmlinuz-bootmenu /esp/EFI/zbm/initramfs-bootmenu.img /out/
+	# Versionen für das Paket (package.sh)
+	printf "ZBM_VERSION=%s\nZFS_VERSION=%s\n" "$VERSION" "$(dpkg-query -W -f "\${Version}" openzfs-zfsutils | cut -d- -f1)" >/out/VERSION
 	cd /out && sha256sum zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img memtest86+x64.efi memtest86+x64.bin >SHA256SUMS
 	zfs version | head -1
 '
