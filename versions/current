@@ -1,4 +1,5 @@
-# Was die CI baut; KERNEL_ABI wie in bashclub-zfs-kernel/versions/current
+# Was die CI baut
 SUITE=trixie
 ZBM_VERSION=3.1.0
-KERNEL_ABI=6.12.113+deb13-amd64
+# Kernel-ABI: in der CI aus bashclub-zfs-kernel in apt testing; lokal als
+# Argument von build.sh
