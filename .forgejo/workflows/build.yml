@@ -1,8 +1,8 @@
 # ZFSBootMenu-Image bauen (Debian-Kernel + OpenZFS aus apt.bashclub.org,
 # bashclub-Startbild und -Farben, Speichertest), mit dem bashclub-Schlüssel
 # signieren und die Dateien nach Pulp legen (bis es das Paket
-# bashclub-zfsbootmenu gibt, Ticket #1). Push auf main → testing.
-# Variablen der Orga: PULP_ZBM_REPO_TESTING (File-Repository in Pulp).
+# bashclub-zfsbootmenu gibt, Ticket #1). Push auf main → testing, Pulp-Repository
+# zbm-testing, öffentlich unter https://repo.bashclub.org/zbm/testing/.
 name: ZFSBootMenu
 on:
   push:
@@ -42,8 +42,7 @@ jobs:
           PULP_URL: ${{ secrets.PULP_URL }}
           PULP_USER: ${{ secrets.PULP_USER }}
           PULP_PASSWORD: ${{ secrets.PULP_PASSWORD }}
-          REPO: ${{ vars.PULP_ZBM_REPO_TESTING }}
         run: |
           cd out
-          sh ../.ci/ci/pulp.sh file "$REPO" zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img \
+          sh ../.ci/ci/pulp.sh file zbm-testing zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img \
             memtest86+x64.efi memtest86+x64.bin SHA256SUMS
