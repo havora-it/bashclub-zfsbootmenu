@@ -32,7 +32,7 @@ jobs:
           . ./versions/current
           umask 077
           mkdir -p .keys
-          printf '%s\n' "$MOK_KEY" >.keys/signing_key.pem
+          sh .ci/ci/write-key.sh MOK_KEY .keys/signing_key.pem
           cp .ci/keys/bashclub-mok-test.der .keys/signing_key.x509
           trap 'rm -rf .keys' EXIT
           umask 022
