@@ -1,5 +1,5 @@
 #!/bin/sh
-# Farbschema von Debian bashclub Edition für das Textmenü von ZFSBootMenu:
+# Farbschema von bashclub OS für das Textmenü von ZFSBootMenu:
 # fzf und ZBM nutzen die 16 ANSI-Farben (--color=16), also genügt die
 # Palette der Linux-Konsole (\033]P<index><rrggbb>). Nur auf der Konsole,
 # nicht seriell. Index: 0 schwarz, 1 rot, 2 grün, 3 orange (ZBM: „orange“),
