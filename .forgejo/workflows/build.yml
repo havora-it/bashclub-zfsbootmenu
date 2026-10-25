@@ -70,6 +70,32 @@ jobs:
           . ./versions/current
           rm -rf .pkg
           BUILD_NUMBER=${{ github.run_number }} sh package.sh "$SUITE" out .pkg
+      - name: Quellen nach Pulp (vor den Binärdateien)
+        if: steps.check.outputs.build == 'true'
+        env:
+          PULP_URL: ${{ secrets.PULP_URL }}
+          PULP_USER: ${{ secrets.PULP_USER }}
+          PULP_PASSWORD: ${{ secrets.PULP_PASSWORD }}
+        run: |
+          # Quellcode am selben Ort (bashclub-ci ci/sources.py): Repo-Stand,
+          # ZFSBootMenu-Tarball und die Debian-Quellen aller Pakete des
+          # Build-Containers (Kernel, Werkzeuge im Image; OpenZFS über sein Manifest)
+          . ./versions/current
+          rm -rf .sources .sources-*.entries && mkdir .sources
+          commit=$(git rev-parse --short=12 HEAD)
+          git archive --prefix="bashclub-zfsbootmenu-$commit/" HEAD | xz >.sources-own.tar.xz
+          python3 .ci/ci/sources.py own .sources "bashclub/bashclub-zfsbootmenu/bashclub-zfsbootmenu-$commit.tar.xz" .sources-own.tar.xz .sources-own.entries
+          curl -sfLO "https://github.com/zbm-dev/zfsbootmenu/archive/refs/tags/v$ZBM_VERSION.tar.gz"
+          sha256sum -c "versions/zfsbootmenu-$ZBM_VERSION.sha256"
+          python3 .ci/ci/sources.py own .sources "bashclub/zfsbootmenu/zfsbootmenu-$ZBM_VERSION.tar.gz" "v$ZBM_VERSION.tar.gz" .sources-own.entries
+          python3 .ci/ci/sources.py debian "$SUITE" out/PACKAGES .sources .sources-image.entries
+          deb=$(ls .pkg/bashclub-zfsbootmenu_*.deb)
+          python3 .ci/ci/sources.py manifest .sources deb bashclub-zfsbootmenu "$(dpkg-deb -f "$deb" Version)" \
+            .sources-own.entries .sources-image.entries
+          for f in zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img memtest86+x64.efi memtest86+x64.bin; do
+            python3 .ci/ci/sources.py manifest .sources file zbm-testing "$f" .sources-own.entries .sources-image.entries
+          done
+          python3 .ci/ci/sources.py publish .sources
       - name: Paket nach apt testing
         if: steps.check.outputs.build == 'true'
         env:
@@ -88,7 +114,9 @@ jobs:
           PULP_USER: ${{ secrets.PULP_USER }}
           PULP_PASSWORD: ${{ secrets.PULP_PASSWORD }}
           PULP_SIGNING_SERVICE: ${{ secrets.PULP_SIGNING_SERVICE }}
-        run: python3 .ci/ci/pulp-prune.py deb-testing 3 bashclub-zfsbootmenu
+        run: |
+          python3 .ci/ci/pulp-prune.py deb-testing 3 bashclub-zfsbootmenu
+          python3 .ci/ci/sources.py prune
       - name: Dateien nach Pulp (testing)
         if: steps.check.outputs.build == 'true'
         env:

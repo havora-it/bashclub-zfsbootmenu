@@ -109,6 +109,11 @@ C
 	cp /esp/EFI/zbm/vmlinuz-bootmenu /esp/EFI/zbm/initramfs-bootmenu.img /out/
 	# Versionen für das Paket (package.sh)
 	printf "ZBM_VERSION=%s\nZFS_VERSION=%s\n" "$VERSION" "$(dpkg-query -W -f "\${Version}" openzfs-zfsutils | cut -d- -f1)" >/out/VERSION
+	# Für Quellcode und Lizenzen (package.sh, CI): alle Pakete des Build-
+	# Containers (Obermenge dessen, was ins Image kommt), Lizenz von ZFSBootMenu
+	dpkg-query -W -f "\${Package} \${Version}\n" | sort >/out/PACKAGES
+	cp "/build/zfsbootmenu-$VERSION/LICENSE" /out/LICENSE.zfsbootmenu
+	cp "/build/zfsbootmenu-$VERSION/LICENSE.fonts" /out/LICENSE.zfsbootmenu-fonts
 	cd /out && sha256sum zfsbootmenu.EFI vmlinuz-bootmenu initramfs-bootmenu.img memtest86+x64.efi memtest86+x64.bin >SHA256SUMS
 	zfs version | head -1
 '

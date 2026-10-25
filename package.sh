@@ -32,7 +32,47 @@ podman run --rm -v "$here:/src:ro,z" -v "$zbm:/zbm:ro,z" -v "$out:/out:z" -e BUI
 	install -m 0755 /src/package/bashclub-zbm-update "$root/usr/sbin/"
 	install -m 0755 /src/package/postinst "$root/DEBIAN/"
 	install -m 0644 /src/package/triggers "$root/DEBIAN/"
-	install -m 0644 /src/LICENSE "$root/usr/share/doc/bashclub-zfsbootmenu/copyright"
+	# Lizenzen maschinenlesbar (DEP-5); das Image enthält Debian-Pakete (Kernel,
+	# Werkzeuge) und OpenZFS, Liste in image-packages, Quellen im Manifest
+	doc=$root/usr/share/doc/bashclub-zfsbootmenu
+	install -m 0644 /zbm/PACKAGES "$doc/image-packages"
+	cat >"$doc/copyright" <<C
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: bashclub-zfsbootmenu
+Upstream-Contact: Thorsten Spille <thorsten@bashclub.org>
+Source: https://code.bashclub.org/bashclub/bashclub-zfsbootmenu
+Comment: Quellcode zu genau dieser Version (Skripte, ZFSBootMenu und alle
+ Pakete im Image): https://repo.bashclub.org/sources/manifests/deb/bashclub-zfsbootmenu_$version.sources
+
+Files: *
+Copyright: 2026 Thorsten Spille <thorsten@bashclub.org> und bashclub-Mitwirkende
+License: GPL-3.0-or-later
+
+Files: usr/lib/bashclub-zfsbootmenu/*
+Copyright: ZFSBootMenu-Autoren, OpenZFS-Autoren, Linux-Autoren, Debian
+License: MIT and OFL-1.1 and CDDL-1.0 and GPL-2
+Comment: Die Images enthalten ZFSBootMenu $ZBM_VERSION (MIT), OpenZFS $ZFS_VERSION
+ (CDDL-1.0), die Schrift Terminus (OFL-1.1), den Debian-Kernel (GPL-2), memtest86+ (GPL-2) und Werkzeuge
+ aus den Debian-Paketen in /usr/share/doc/bashclub-zfsbootmenu/image-packages
+ (Lizenzen siehe deren copyright-Dateien, Quellen im Manifest oben).
+
+License: GPL-3.0-or-later
+$(sed -e "s/^$/./" -e "s/^/ /" /src/LICENSE)
+
+License: MIT
+$(sed -e "s/^$/./" -e "s/^/ /" /zbm/LICENSE.zfsbootmenu)
+
+License: OFL-1.1
+$(sed -e "s/^$/./" -e "s/^/ /" /zbm/LICENSE.zfsbootmenu-fonts)
+
+License: GPL-2
+ On Debian systems, the full text of the GNU General Public License
+ version 2 can be found in /usr/share/common-licenses/GPL-2.
+
+License: CDDL-1.0
+ Common Development and Distribution License 1.0, Volltext in
+ /usr/share/doc/openzfs-zfsutils/copyright bzw. https://opensource.org/license/cddl-1-0
+C
 	cat >"$root/DEBIAN/control" <<C
 Package: bashclub-zfsbootmenu
 Version: $version
