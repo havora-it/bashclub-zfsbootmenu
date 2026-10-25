@@ -28,7 +28,7 @@ podman run --rm -v "$here:/src:ro,z" -v "$zbm:/zbm:ro,z" -v "$out:/out:z" -e BUI
 		install -m 0644 "/zbm/$f" "$lib/$f"
 	done
 	# Fähigkeiten des Images für andere Pakete (bashclub-be prüft probe-boot)
-	printf '%s\n' probe-boot >"$lib/features"
+	echo probe-boot >"$lib/features"
 	install -m 0755 /src/package/bashclub-zbm-update "$root/usr/sbin/"
 	install -m 0755 /src/package/postinst "$root/DEBIAN/"
 	install -m 0644 /src/package/triggers "$root/DEBIAN/"
