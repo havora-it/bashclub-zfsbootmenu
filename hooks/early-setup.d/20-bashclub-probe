@@ -55,9 +55,18 @@ printf '%s|%s\n' "$new" "$old" >/run/bashclub-probe
 # Bestätigung gesperrt (boot-sel-Hook), erst bashclub-be confirm lädt ihn.
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -c /dev/watchdog ] && break; sleep 0.5; done
 if [ -c /dev/watchdog ]; then
-	wdctl -s "${wdsec:-600}" >/dev/null 2>&1
+	# Nicht über das Maximum des Chips hinaus (iTCO etwa 613 s): wdctl -s
+	# scheiterte sonst, und es bliebe die viel kürzere Vorgabe des Treibers
+	sys=/sys/class/watchdog/watchdog0
+	[[ $wdsec =~ ^[0-9]+$ ]] || wdsec=600
+	max=$(cat "$sys/max_timeout" 2>/dev/null)
+	if [[ $max =~ ^[0-9]+$ ]] && [ "$max" -gt 0 ] && [ "$wdsec" -gt "$max" ]; then
+		log "Watchdog-Maximum $max s statt $wdsec s"
+		wdsec=$max
+	fi
+	wdctl -s "$wdsec" >/dev/null 2>&1 || log "wdctl -s $wdsec gescheitert"
 	printf x >/dev/watchdog
-	log "Versuch mit $new, Watchdog ${wdsec:-600} s"
+	log "Versuch mit $new, Watchdog $(cat "$sys/timeout" 2>/dev/null || echo "$wdsec") s ($(cat "$sys/identity" 2>/dev/null))"
 else
 	log "Versuch mit $new, ohne Watchdog (nur panic=10)"
 fi
