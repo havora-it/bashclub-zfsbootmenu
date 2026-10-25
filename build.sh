@@ -32,7 +32,7 @@ podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$
 	apt-get update -qq
 	$apt install ca-certificates curl make sbsigntool openssl \
 		libsort-versions-perl libboolean-perl libyaml-pp-perl fzf mbuffer kexec-tools \
-		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm memtest86+ efibootmgr >/dev/null
+		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm memtest86+ efibootmgr zstd >/dev/null
 	# Debian-Kernel (von Debian signiert) und unsere Module dazu
 	$apt install "linux-image-$ABI" >/dev/null
 	cd /debs
@@ -59,9 +59,13 @@ podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$
 	sed -i "/^if execute=/i if [ -x /libexec/bashclub-memtest ] \&\& /libexec/bashclub-memtest --check; then\n    PROMPT+=(\"/libexec/bashclub-memtest:Speichertest / Memory test (memtest86+)\")\nfi\n" "$menu"
 	grep -q bashclub-memtest "$menu" || { echo "zpowermenu nicht angepasst"; exit 1; }
 
-	# Farbschema für das Textmenü (Konsolenpalette, siehe hooks/)
-	mkdir -p /etc/zfsbootmenu/hooks/early-setup.d
-	install -m 0755 /src/hooks/early-setup.d/10-bashclub-colors /etc/zfsbootmenu/hooks/early-setup.d/
+	# Hooks (hooks/): Farbschema für das Textmenü; Probe-Boot mit Rückfall
+	# (bashclub-be reboot) mit den Werkzeugen dafür im Image
+	for stage in early-setup.d boot-sel.d; do
+		mkdir -p /etc/zfsbootmenu/hooks/$stage
+		install -m 0755 /src/hooks/$stage/* /etc/zfsbootmenu/hooks/$stage/
+	done
+	echo "install_items+=\" /usr/bin/wdctl /usr/bin/umount /usr/bin/mv /usr/bin/sync /usr/bin/udevadm \"" >>/etc/zfsbootmenu/dracut.conf.d/bashclub.conf
 
 	# Ohne BootMountPoint hängt generate-zbm nichts ein, schreibt direkt nach ImageDir
 	mkdir -p /esp/EFI/zbm
@@ -79,7 +83,7 @@ EFI:
   Enabled: true
   SplashImage: /etc/zfsbootmenu/splash.bmp
 Kernel:
-  CommandLine: quiet loglevel=0 zbm.timeout=3
+  CommandLine: quiet loglevel=0 zbm.timeout=3 watchdog.stop_on_reboot=0
 C
 	generate-zbm --kernel "/boot/vmlinuz-$ABI" --kver "$ABI" >/build/generate.log 2>&1 || { tail -30 /build/generate.log; exit 1; }
 	ls -l /esp/EFI/zbm
@@ -95,6 +99,13 @@ C
 	sbverify --cert /build/cert.pem /out/memtest86+x64.efi
 	cp /boot/memtest86+x64.bin /out/
 	objdump -h /out/zfsbootmenu.EFI | grep -q "\.splash" || { echo "Startbild fehlt im Image"; exit 1; }
+	# Probe-Boot: Hooks und Werkzeuge im initramfs, Watchdog übersteht kexec
+	objcopy -O binary --only-section=.initrd /out/zfsbootmenu.EFI /build/initrd.img
+	for f in hooks/early-setup.d/20-bashclub-probe hooks/boot-sel.d/20-bashclub-probe usr/bin/wdctl usr/bin/udevadm; do
+		lsinitrd /build/initrd.img | grep -q "$f\$" || { echo "$f fehlt im Image"; exit 1; }
+	done
+	objcopy -O binary --only-section=.cmdline /out/zfsbootmenu.EFI /build/cmdline
+	grep -q watchdog.stop_on_reboot=0 /build/cmdline || { echo "Kernel-Zeile ohne watchdog.stop_on_reboot=0"; exit 1; }
 	cp /esp/EFI/zbm/vmlinuz-bootmenu /esp/EFI/zbm/initramfs-bootmenu.img /out/
 	# Versionen für das Paket (package.sh)
 	printf "ZBM_VERSION=%s\nZFS_VERSION=%s\n" "$VERSION" "$(dpkg-query -W -f "\${Version}" openzfs-zfsutils | cut -d- -f1)" >/out/VERSION

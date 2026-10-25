@@ -101,10 +101,10 @@ syslinux_cfg() {
 		"# backup (vorige Version von ZFSBootMenu) eintippen" \
 		"DEFAULT zfsbootmenu" "PROMPT 0" "TIMEOUT 0" "" \
 		"LABEL zfsbootmenu" "  KERNEL /zfsbootmenu/vmlinuz-bootmenu" \
-		"  INITRD /zfsbootmenu/initramfs-bootmenu.img" "  APPEND ro quiet loglevel=0 zbm.timeout=3"
+		"  INITRD /zfsbootmenu/initramfs-bootmenu.img" "  APPEND ro quiet loglevel=0 zbm.timeout=3 watchdog.stop_on_reboot=0"
 	if [ "$1" = 1 ]; then
 		printf '%s\n' "" "LABEL backup" "  KERNEL /zfsbootmenu/backup/vmlinuz-bootmenu" \
-			"  INITRD /zfsbootmenu/backup/initramfs-bootmenu.img" "  APPEND ro quiet loglevel=0 zbm.timeout=3"
+			"  INITRD /zfsbootmenu/backup/initramfs-bootmenu.img" "  APPEND ro quiet loglevel=0 zbm.timeout=3 watchdog.stop_on_reboot=0"
 	fi
 	if [ "$2" = 1 ]; then
 		printf '%s\n' "" "LABEL memtest" "  LINUX /memtest/$MEMTEST_BIOS"
