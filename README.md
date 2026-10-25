@@ -40,6 +40,8 @@ Im ZBM-Menü öffnet **Strg+X** das Power-Menü: „Reboot to UEFI Firmware“ u
 - **Booteinträge:** fehlende Einträge („bashclub <n>“, Rückfall, „bashclub memtest“) kommen ans Ende der Bootreihenfolge, die Reihenfolge des Admins bleibt; nur der Installer (`--install`) stellt „bashclub <n>“ nach vorn.
 - `bashclub-zbm-update --list` zeigt Stand und Einträge, ohne etwas zu ändern. Rückgabe: 0 alles aktuell, 1 eine ESP gescheitert, 2 keine aktualisiert, 3 kein Boot-Pool.
 
+**Neubau ohne Handgriff:** Die Pipeline läuft zusätzlich nachts (2:30) und baut nur, wenn sich ein Eingang geändert hat: OpenZFS oder Kernel-ABI von `bashclub-zfs-kernel` in apt testing, `memtest86+` in Debian oder die ZBM-Version in `versions/current` (Liste des letzten Builds: `https://repo.bashclub.org/zbm/testing/INPUTS`). Ein neuer Debian-Kernel kommt so nachts über `bashclub-zfs-kernel` (1:00) und ZBM (2:30) bis in die ISO (4:00).
+
 Schon installierte Systeme ohne Paket (Prototyp-ISOs bis Oktober 2026): `apt install bashclub-zfsbootmenu` übernimmt die ESPs; der bisherige Stand bleibt als Rückfall.
 
 ## Offen
