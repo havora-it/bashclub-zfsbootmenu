@@ -51,4 +51,6 @@ Schon installierte Systeme ohne Paket (Prototyp-ISOs bis Oktober 2026): `apt ins
 
 ## Lizenz
 
+Quellcode zu jedem veröffentlichten Paket (eigene Skripte, Upstream-Tarballs, alle enthaltenen Debian-Pakete) liegt am selben Ort unter <https://repo.bashclub.org/sources/>, Manifest je Paket unter `manifests/deb/<paket>_<version>.sources` (bashclub-ci `ci/sources.py`, ADR 0020).
+
 Eigene Skripte: GPL-3.0-or-later (`LICENSE`). ZFSBootMenu: MIT. OpenZFS: CDDL-1.0.
