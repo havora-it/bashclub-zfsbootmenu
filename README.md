@@ -19,14 +19,34 @@ Läuft vollständig in einem Container `debian:<suite>`. Neue Debian-Versionen w
 
 1. Debian-Kernel und die OpenZFS-Pakete aus `<deb-verzeichnis>` installieren, einschließlich `openzfs-zfs-dracut`.
 2. ZFSBootMenu aus dem Quelltext (`make core dracut`), Tarball geprüft gegen `versions/zfsbootmenu-<version>.sha256`.
-3. `generate-zbm` erzeugt das EFI-Image (systemd-boot-Stub, mit dem bashclub-Logo aus `branding/` als Startbild `SplashImage`) sowie Kernel und initramfs für den BIOS-Weg.
+3. `generate-zbm` erzeugt das EFI-Image (systemd-boot-Stub, mit dem Startbild der Marke als `SplashImage`, Standard: bashclub-Logo aus `branding/`) sowie Kernel und initramfs für den BIOS-Weg.
 4. `sbsign` mit dem MOK-Schlüssel, `sbverify` prüft. Ebenso für Debians memtest86+: Der Installer legt es als eigenen UEFI-Booteintrag hinter shim ab, damit der Speichertest auch mit Secure Boot startet.
 
 Ergebnis: `zfsbootmenu.EFI` (signiert, für shim als `grubx64.efi`), `vmlinuz-bootmenu`, `initramfs-bootmenu.img`, `memtest86+x64.efi` (signiert), `memtest86+x64.bin` (BIOS), `SHA256SUMS`.
 
-Im ZBM-Menü öffnet **Strg+X** das Power-Menü: „Reboot to UEFI Firmware“ und „Speichertest / Memory test (memtest86+)“ (setzt den UEFI-Eintrag „bashclub memtest“ als nächsten Start; nur unter UEFI). In der Recovery-Shell gibt es `firmware-setup`. Das Textmenü nutzt das bashclub-Farbschema (Konsolenpalette per early-setup-Hook), der Countdown ist 3 s.
+Im ZBM-Menü öffnet **Strg+X** das Power-Menü: „Reboot to UEFI Firmware“ und „Speichertest / Memory test (memtest86+)“ (setzt den UEFI-Eintrag „bashclub memtest“ als nächsten Start; nur unter UEFI). In der Recovery-Shell gibt es `firmware-setup`. Das Textmenü nutzt das Farbschema der Marke (Konsolenpalette per early-setup-Hook, `ZBM_PALETTE`), der Countdown ist 3 s.
 
 **Stand 2026-10-23:** ZBM 3.1.0 mit OpenZFS 2.4.4 und Kernel 6.12.113+deb13 gebaut und signiert (`sbverify`: OK). Der Boot unter Secure Boot wird mit dem Installer aus `bashclub-os` geprüft.
+
+## Marke: Startbild, Farben, Paketname
+
+Startbild, Farben des Textmenüs und Paketname sind Bauparameter. `branding/bashclub.env` beschreibt die bashclub-Marke und ist der Standard; eine andere Marke bringt eine Datei derselben Form mit und baut mit `BRAND=<datei>`:
+
+```
+BRAND=<marke>/zbm.env build.sh trixie 3.1.0 <kernel-abi> <debs> <schlüssel> <ausgabe>
+package.sh trixie <ausgabe> <pakete>
+```
+
+| Wert | Bedeutung |
+|---|---|
+| `ZBM_PACKAGE` | Paketname; ein anderer als `bashclub-zfsbootmenu` ersetzt es (`Provides: bashclub-zfsbootmenu (= <version>)`, `Conflicts`, `Replaces`) |
+| `ZBM_BRAND`, `ZBM_MAINTAINER` | Name der Marke in der Paketbeschreibung, Maintainer |
+| `ZBM_SOURCES` | Adresse des Quellcode-Manifests (`@PACKAGE@`, `@VERSION@`) für `copyright` |
+| `ZBM_SPLASH`, `ZBM_SPLASH_WIDTH`, `ZBM_SPLASH_BACKGROUND` | Startbild als SVG (Pfad relativ zur Datei), Breite in Pixeln, Hintergrund (der Stub füllt den Rand schwarz) |
+| `ZBM_PALETTE` | 16 Farben der Konsole (`rrggbb`, Index 0–15) für das Textmenü: 0 Hintergrund, 3 Akzent, 7 Text |
+| `ZBM_COPYRIGHT` | optional: weitere DEP-5-Absätze für `copyright`, z. B. Lizenz bzw. Markenhinweis des Startbilds |
+
+`build.sh` prüft die Werte und legt sie als `BRAND` neben das Image; `package.sh` nimmt sie von dort, Image und Paket passen so immer zusammen. Alles andere ist für jede Marke gleich: dieselben Pfade (`/usr/lib/bashclub-zfsbootmenu/`, `EFI/bashclub/` auf den ESPs), dasselbe `bashclub-zbm-update` mit Rückfall auf den vorigen Stand, derselbe Probe-Boot, derselbe MOK-Schlüssel. Ein Wechsel der Marke per apt ist deshalb ein gewöhnliches Update der ESPs (das bisherige Image bleibt als „vorige Version“ wählbar) und braucht unter Secure Boot keine neue MOK-Bestätigung. Das Image einer anderen Marke baut deren eigene CI aus diesem Repo; Logos fremder Marken liegen nicht hier.
 
 ## Paket bashclub-zfsbootmenu
 

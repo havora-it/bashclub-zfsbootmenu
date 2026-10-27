@@ -1,5 +1,6 @@
 # ZFSBootMenu-Image bauen (Debian-Kernel + OpenZFS aus apt.bashclub.org,
-# bashclub-Startbild und -Farben, Speichertest), mit dem bashclub-Schlüssel
+# bashclub-Startbild und -Farben aus branding/bashclub.env, Speichertest;
+# andere Marken bauen in ihrer CI mit BRAND=…), mit dem bashclub-Schlüssel
 # signieren, als Paket bashclub-zfsbootmenu (mit bashclub-zbm-update, Version
 # mit Build-Zähler) nach apt testing; die Dateien zusätzlich nach Pulp
 # zbm-testing (https://repo.bashclub.org/zbm/testing/), solange die ISO sie
