@@ -43,6 +43,7 @@ package.sh trixie <ausgabe> <pakete>
 | `ZBM_BRAND`, `ZBM_MAINTAINER` | Name der Marke in der Paketbeschreibung, Maintainer |
 | `ZBM_SOURCES` | Adresse des Quellcode-Manifests (`@PACKAGE@`, `@VERSION@`) für `copyright` |
 | `ZBM_SPLASH`, `ZBM_SPLASH_WIDTH`, `ZBM_SPLASH_BACKGROUND`, `ZBM_SPLASH_CANVAS` | Startbild als SVG (Pfad relativ zur Datei), Breite in Pixeln, Hintergrund; optional eine Fläche `<breite>x<höhe>` in der Hintergrundfarbe mit dem Logo in der Mitte, passend zu einem Plymouth-Theme mit farbigem Grund (außerhalb füllt der Stub schwarz) |
+| `ZBM_SPLASH_HINT`, `ZBM_SPLASH_HINT_COLOR` | Zeile unter dem Logo, Standard „Press Esc for boot menu“ (Englisch für jede Marke; Esc wirkt während der Wartezeit von ZBM, `zbm.timeout=3`), leer: keine |
 | `ZBM_PALETTE` | 16 Farben der Konsole (`rrggbb`, Index 0–15) für das Textmenü: 0 Hintergrund, 3 Akzent, 7 Text |
 | `ZBM_COPYRIGHT` | optional: weitere DEP-5-Absätze für `copyright`, z. B. Lizenz bzw. Markenhinweis des Startbilds |
 

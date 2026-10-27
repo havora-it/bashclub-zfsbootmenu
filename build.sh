@@ -41,6 +41,7 @@ esac
 case ${ZBM_SPLASH_WIDTH:-} in "" | *[!0-9]*) fail "ZBM_SPLASH_WIDTH ist keine Zahl" ;; esac
 case ${ZBM_SPLASH_CANVAS:-} in "" | [0-9]*x[0-9]*) ;; *) fail "ZBM_SPLASH_CANVAS ist nicht <breite>x<höhe>" ;; esac
 case ${ZBM_SPLASH_CANVAS:-} in *x*[!0-9]* | *[!0-9]*x*) fail "ZBM_SPLASH_CANVAS ist nicht <breite>x<höhe>" ;; esac
+case ${ZBM_SPLASH_HINT:-} in *[\<\>\&\"]*) fail "ZBM_SPLASH_HINT ohne < > & \"" ;; esac
 [ -f "$brand_dir/${ZBM_SPLASH:-}" ] || fail "Startbild ZBM_SPLASH=${ZBM_SPLASH:-} fehlt"
 # shellcheck disable=SC2086 # Liste
 set -- $ZBM_PALETTE
@@ -60,6 +61,8 @@ q() { printf "%s='%s'\n" "$1" "$(printf %s "$2" | sed "s/'/'\\\\''/g")"; }
 	q ZBM_SPLASH_WIDTH "$ZBM_SPLASH_WIDTH"
 	q ZBM_SPLASH_BACKGROUND "${ZBM_SPLASH_BACKGROUND:-black}"
 	q ZBM_SPLASH_CANVAS "${ZBM_SPLASH_CANVAS:-}"
+	q ZBM_SPLASH_HINT "${ZBM_SPLASH_HINT:-}"
+	q ZBM_SPLASH_HINT_COLOR "${ZBM_SPLASH_HINT_COLOR:-#b8bbc0}"
 	q ZBM_PALETTE "$*"
 } >"$brand_tmp/BRAND"
 cp "$brand_dir/$ZBM_SPLASH" "$brand_tmp/splash.svg"
@@ -74,7 +77,7 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 	apt-get update -qq
 	$apt install ca-certificates curl make sbsigntool openssl \
 		libsort-versions-perl libboolean-perl libyaml-pp-perl fzf mbuffer kexec-tools \
-		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm memtest86+ efibootmgr zstd >/dev/null
+		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm fonts-dejavu-core memtest86+ efibootmgr zstd >/dev/null
 	# Debian-Kernel (von Debian signiert) und unsere Module dazu
 	$apt install "linux-image-$ABI" >/dev/null
 	cd /debs
@@ -98,7 +101,20 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 		pad="pnmpad -width=${ZBM_SPLASH_CANVAS%x*} -height=${ZBM_SPLASH_CANVAS#*x} -halign=0.5 -valign=0.5 -color=$ZBM_SPLASH_BACKGROUND"
 	fi
 	rsvg-convert -w "$ZBM_SPLASH_WIDTH" --background-color="$ZBM_SPLASH_BACKGROUND" /brand/splash.svg \
-		| pngtopnm -mix -background "$ZBM_SPLASH_BACKGROUND" | $pad | ppmtobmp -bpp 24 >/etc/zfsbootmenu/splash.bmp
+		| pngtopnm -mix -background "$ZBM_SPLASH_BACKGROUND" >/build/logo.ppm
+	# ZBM_SPLASH_HINT: Zeile unter dem Logo (z. B. die Taste fürs Menü), oben
+	# gleich viel Abstand, damit das Logo in der Mitte bleibt
+	if [ -n "$ZBM_SPLASH_HINT" ]; then
+		w=$ZBM_SPLASH_WIDTH
+		printf "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%s\" height=\"48\"><text x=\"%s\" y=\"34\" text-anchor=\"middle\" font-family=\"DejaVu Sans\" font-size=\"15\" fill=\"%s\">%s</text></svg>" \
+			"$w" "$((w / 2))" "$ZBM_SPLASH_HINT_COLOR" "$ZBM_SPLASH_HINT" >/build/hint.svg
+		rsvg-convert --background-color="$ZBM_SPLASH_BACKGROUND" /build/hint.svg | pngtopnm -mix -background "$ZBM_SPLASH_BACKGROUND" >/build/hint.ppm
+		ppmmake "$ZBM_SPLASH_BACKGROUND" "$w" 48 >/build/space.ppm
+		pamcat -tb /build/space.ppm /build/logo.ppm /build/hint.ppm >/build/splash.ppm
+	else
+		cp /build/logo.ppm /build/splash.ppm
+	fi
+	$pad </build/splash.ppm | ppmtobmp -bpp 24 >/etc/zfsbootmenu/splash.bmp
 
 	# Speichertest im Power-Menü (Strg+X): BootNext auf den UEFI-Eintrag
 	# „bashclub memtest“; Skript und efibootmgr ins Image
