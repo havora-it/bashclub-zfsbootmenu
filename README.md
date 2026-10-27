@@ -42,7 +42,7 @@ package.sh trixie <ausgabe> <pakete>
 | `ZBM_PACKAGE` | Paketname; ein anderer als `bashclub-zfsbootmenu` ersetzt es (`Provides: bashclub-zfsbootmenu (= <version>)`, `Conflicts`, `Replaces`) |
 | `ZBM_BRAND`, `ZBM_MAINTAINER` | Name der Marke in der Paketbeschreibung, Maintainer |
 | `ZBM_SOURCES` | Adresse des Quellcode-Manifests (`@PACKAGE@`, `@VERSION@`) für `copyright` |
-| `ZBM_SPLASH`, `ZBM_SPLASH_WIDTH`, `ZBM_SPLASH_BACKGROUND` | Startbild als SVG (Pfad relativ zur Datei), Breite in Pixeln, Hintergrund (der Stub füllt den Rand schwarz) |
+| `ZBM_SPLASH`, `ZBM_SPLASH_WIDTH`, `ZBM_SPLASH_BACKGROUND`, `ZBM_SPLASH_CANVAS` | Startbild als SVG (Pfad relativ zur Datei), Breite in Pixeln, Hintergrund; optional eine Fläche `<breite>x<höhe>` in der Hintergrundfarbe mit dem Logo in der Mitte, passend zu einem Plymouth-Theme mit farbigem Grund (außerhalb füllt der Stub schwarz) |
 | `ZBM_PALETTE` | 16 Farben der Konsole (`rrggbb`, Index 0–15) für das Textmenü: 0 Hintergrund, 3 Akzent, 7 Text |
 | `ZBM_COPYRIGHT` | optional: weitere DEP-5-Absätze für `copyright`, z. B. Lizenz bzw. Markenhinweis des Startbilds |
 

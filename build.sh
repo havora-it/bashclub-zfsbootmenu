@@ -39,6 +39,8 @@ case ${ZBM_PACKAGE:-} in
 esac
 [ -n "${ZBM_BRAND:-}" ] && [ -n "${ZBM_MAINTAINER:-}" ] && [ -n "${ZBM_SOURCES:-}" ] || fail "ZBM_BRAND, ZBM_MAINTAINER und ZBM_SOURCES nötig"
 case ${ZBM_SPLASH_WIDTH:-} in "" | *[!0-9]*) fail "ZBM_SPLASH_WIDTH ist keine Zahl" ;; esac
+case ${ZBM_SPLASH_CANVAS:-} in "" | [0-9]*x[0-9]*) ;; *) fail "ZBM_SPLASH_CANVAS ist nicht <breite>x<höhe>" ;; esac
+case ${ZBM_SPLASH_CANVAS:-} in *x*[!0-9]* | *[!0-9]*x*) fail "ZBM_SPLASH_CANVAS ist nicht <breite>x<höhe>" ;; esac
 [ -f "$brand_dir/${ZBM_SPLASH:-}" ] || fail "Startbild ZBM_SPLASH=${ZBM_SPLASH:-} fehlt"
 # shellcheck disable=SC2086 # Liste
 set -- $ZBM_PALETTE
@@ -57,6 +59,7 @@ q() { printf "%s='%s'\n" "$1" "$(printf %s "$2" | sed "s/'/'\\\\''/g")"; }
 	q ZBM_SOURCES "$ZBM_SOURCES"
 	q ZBM_SPLASH_WIDTH "$ZBM_SPLASH_WIDTH"
 	q ZBM_SPLASH_BACKGROUND "${ZBM_SPLASH_BACKGROUND:-black}"
+	q ZBM_SPLASH_CANVAS "${ZBM_SPLASH_CANVAS:-}"
 	q ZBM_PALETTE "$*"
 } >"$brand_tmp/BRAND"
 cp "$brand_dir/$ZBM_SPLASH" "$brand_tmp/splash.svg"
@@ -87,8 +90,15 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 
 	# Startbild der Marke (der Stub zeichnet es mittig vor ZBM)
 	. /brand/BRAND
+	# ZBM_SPLASH_CANVAS (z. B. 1024x768): Logo mittig auf einer Fläche in der
+	# Hintergrundfarbe, etwa wie ein Plymouth-Theme danach; außerhalb füllt
+	# der Stub schwarz
+	pad=cat
+	if [ -n "$ZBM_SPLASH_CANVAS" ]; then
+		pad="pnmpad -width=${ZBM_SPLASH_CANVAS%x*} -height=${ZBM_SPLASH_CANVAS#*x} -halign=0.5 -valign=0.5 -color=$ZBM_SPLASH_BACKGROUND"
+	fi
 	rsvg-convert -w "$ZBM_SPLASH_WIDTH" --background-color="$ZBM_SPLASH_BACKGROUND" /brand/splash.svg \
-		| pngtopnm -mix -background "$ZBM_SPLASH_BACKGROUND" | ppmtobmp -bpp 24 >/etc/zfsbootmenu/splash.bmp
+		| pngtopnm -mix -background "$ZBM_SPLASH_BACKGROUND" | $pad | ppmtobmp -bpp 24 >/etc/zfsbootmenu/splash.bmp
 
 	# Speichertest im Power-Menü (Strg+X): BootNext auf den UEFI-Eintrag
 	# „bashclub memtest“; Skript und efibootmgr ins Image
