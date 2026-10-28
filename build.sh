@@ -77,7 +77,7 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 	apt-get update -qq
 	$apt install ca-certificates curl make sbsigntool openssl \
 		libsort-versions-perl libboolean-perl libyaml-pp-perl fzf mbuffer kexec-tools \
-		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm fonts-dejavu-core memtest86+ efibootmgr zstd >/dev/null
+		dracut-core systemd-boot-efi bsdextrautils kbd procps kmod binutils librsvg2-bin netpbm fonts-dejavu-core memtest86+ efibootmgr zstd >/dev/null
 	# Debian-Kernel (von Debian signiert) und unsere Module dazu
 	$apt install "linux-image-$ABI" >/dev/null
 	cd /debs
@@ -125,6 +125,21 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 	sed -i "/^if execute=/i if [ -x /libexec/bashclub-memtest ] \&\& /libexec/bashclub-memtest --check; then\n    PROMPT+=(\"/libexec/bashclub-memtest:Speichertest / Memory test (memtest86+)\")\nfi\n" "$menu"
 	grep -q bashclub-memtest "$menu" || { echo "zpowermenu nicht angepasst"; exit 1; }
 
+	# Ruhiger Start (zbm/bashclub-quiet.sh): Unter UEFI läuft ZBM auf tty2
+	# (Kernel-Zeile unten), tty1 behält das Startbild des Stubs. Statt des
+	# Countdowns wartet ZBM unsichtbar auf Esc; sichtbar wird es für das Menü,
+	# Meldungen, Passphrasen, die Notfall-Shell und Hinweise.
+	lib=/usr/share/zfsbootmenu/lib/zfsbootmenu-core.sh
+	init=/usr/share/zfsbootmenu/libexec/zfsbootmenu-init
+	cat /src/zbm/bashclub-quiet.sh >>"$lib"
+	sed -i -e "/^timed_prompt() {\$/a\\  bashclub_unquiet" -e "/^emergency_shell() {\$/a\\  bashclub_unquiet" \
+		-e "s/^\(\s*\)zfs load-key -L prompt /\1bashclub_unquiet; zfs load-key -L prompt /" "$lib"
+	sed -i "s/^  if timed_prompt -d \"\\\${menu_timeout}\" \\\\\$/  if bashclub_countdown -d \"\\\${menu_timeout}\" \\\\/" "$init"
+	[ "$(grep -c "^  bashclub_unquiet\$" "$lib")" = 2 ] && [ "$(grep -c "bashclub_unquiet; zfs load-key -L prompt" "$lib")" = 2 ] \
+		&& grep -q "^  if bashclub_countdown -d" "$init" || { echo "Ruhiger Start: ZBM nicht angepasst"; exit 1; }
+	install -m 0755 /src/zbm/15-bashclub-keys /usr/share/zfsbootmenu/init.d/
+	echo "install_items+=\" /usr/bin/chvt /usr/bin/stty \"" >>/etc/zfsbootmenu/dracut.conf.d/bashclub.conf
+
 	# Hooks (hooks/): Farbschema für das Textmenü; Probe-Boot mit Rückfall
 	# (bashclub-be reboot) mit den Werkzeugen dafür im Image
 	for stage in early-setup.d boot-sel.d; do
@@ -153,7 +168,7 @@ EFI:
   Enabled: true
   SplashImage: /etc/zfsbootmenu/splash.bmp
 Kernel:
-  CommandLine: quiet loglevel=0 zbm.timeout=3 watchdog.stop_on_reboot=0
+  CommandLine: quiet loglevel=0 console=tty2 fbcon=vc:2-63 zbm.timeout=2 watchdog.stop_on_reboot=0
 C
 	generate-zbm --kernel "/boot/vmlinuz-$ABI" --kver "$ABI" >/build/generate.log 2>&1 || { tail -30 /build/generate.log; exit 1; }
 	ls -l /esp/EFI/zbm
@@ -176,6 +191,13 @@ C
 	done
 	objcopy -O binary --only-section=.cmdline /out/zfsbootmenu.EFI /build/cmdline
 	grep -q watchdog.stop_on_reboot=0 /build/cmdline || { echo "Kernel-Zeile ohne watchdog.stop_on_reboot=0"; exit 1; }
+	for arg in quiet console=tty2 fbcon=vc:2-63; do
+		grep -qw -- "$arg" /build/cmdline || { echo "Kernel-Zeile ohne $arg"; exit 1; }
+	done
+	for f in usr/bin/chvt libexec/init.d/15-bashclub-keys; do
+		lsinitrd /build/initrd.img | grep -q "$f\$" || { echo "$f fehlt im Image"; exit 1; }
+	done
+	lsinitrd -f usr/lib/zfsbootmenu-core.sh /build/initrd.img | grep -q "^bashclub_countdown()" || { echo "Ruhiger Start fehlt im Image"; exit 1; }
 	cp /esp/EFI/zbm/vmlinuz-bootmenu /esp/EFI/zbm/initramfs-bootmenu.img /out/
 	# Versionen für das Paket (package.sh)
 	printf "ZBM_VERSION=%s\nZFS_VERSION=%s\n" "$VERSION" "$(dpkg-query -W -f "\${Version}" openzfs-zfsutils | cut -d- -f1)" >/out/VERSION
