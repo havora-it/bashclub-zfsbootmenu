@@ -36,14 +36,16 @@ bashclub_countdown() {
   local line key fd active end
   local notice=()
 
-  # Hinweise immer sichtbar, länger als die gewöhnliche Wartezeit
+  # Hinweise immer sichtbar, länger als die gewöhnliche Wartezeit: 9 s, denn
+  # die Zeile „Booting … in N seconds“ hat so viele Stellen wie zbm.timeout
+  # (einstellig); bei 10 blieb beim Wechsel auf 9 ein Zeichen stehen
   if [ -s /run/bashclub-notice ]; then
     while IFS= read -r line; do
       notice+=( -m "$( colorize red "${line}" )" )
     done </run/bashclub-notice
     rm -f /run/bashclub-notice
     bashclub_unquiet
-    timed_prompt "${notice[@]}" -m "" "$@" -d 10
+    timed_prompt "${notice[@]}" -m "" "$@" -d 9
     return
   fi
 
