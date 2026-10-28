@@ -77,7 +77,7 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 	apt-get update -qq
 	$apt install ca-certificates curl make sbsigntool openssl \
 		libsort-versions-perl libboolean-perl libyaml-pp-perl fzf mbuffer kexec-tools \
-		dracut-core systemd-boot-efi bsdextrautils kbd procps kmod binutils librsvg2-bin netpbm fonts-dejavu-core memtest86+ efibootmgr zstd >/dev/null
+		dracut-core systemd-boot-efi bsdextrautils kbd procps kmod binutils librsvg2-bin netpbm fonts-dejavu-core memtest86+ efibootmgr zstd gcc libc6-dev >/dev/null
 	# Debian-Kernel (von Debian signiert) und unsere Module dazu
 	$apt install "linux-image-$ABI" >/dev/null
 	cd /debs
@@ -114,7 +114,15 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 	else
 		cp /build/logo.ppm /build/splash.ppm
 	fi
-	$pad </build/splash.ppm | ppmtobmp -bpp 24 >/etc/zfsbootmenu/splash.bmp
+	$pad </build/splash.ppm >/build/splash-full.ppm
+	ppmtobmp -bpp 24 </build/splash-full.ppm >/etc/zfsbootmenu/splash.bmp
+	# Rand um das Startbild (ruhiger Start, init.d/14-bashclub-splash): Farbe
+	# und Größe des Bilds; bashclub-fbfill füllt außerhalb in dieser Farbe
+	mkdir -p /usr/share/bashclub-zfsbootmenu
+	bg=$(ppmmake "$ZBM_SPLASH_BACKGROUND" 1 1 | tail -c 3 | od -An -tx1 | tr -d " \n")
+	size=$(head -n 2 /build/splash-full.ppm | tail -n 1 | tr " " x)
+	echo "$bg $size" >/usr/share/bashclub-zfsbootmenu/splash
+	gcc -Os -s -Wall -Wextra -Werror -static -o /usr/bin/bashclub-fbfill /src/zbm/bashclub-fbfill.c
 
 	# Speichertest im Power-Menü (Strg+X): BootNext auf den UEFI-Eintrag
 	# „bashclub memtest“; Skript und efibootmgr ins Image
@@ -137,8 +145,8 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 	sed -i "s/^  if timed_prompt -d \"\\\${menu_timeout}\" \\\\\$/  if bashclub_countdown -d \"\\\${menu_timeout}\" \\\\/" "$init"
 	[ "$(grep -c "^  bashclub_unquiet\$" "$lib")" = 2 ] && [ "$(grep -c "bashclub_unquiet; zfs load-key -L prompt" "$lib")" = 2 ] \
 		&& grep -q "^  if bashclub_countdown -d" "$init" || { echo "Ruhiger Start: ZBM nicht angepasst"; exit 1; }
-	install -m 0755 /src/zbm/15-bashclub-keys /usr/share/zfsbootmenu/init.d/
-	echo "install_items+=\" /usr/bin/chvt /usr/bin/stty \"" >>/etc/zfsbootmenu/dracut.conf.d/bashclub.conf
+	install -m 0755 /src/zbm/14-bashclub-splash /src/zbm/15-bashclub-keys /usr/share/zfsbootmenu/init.d/
+	echo "install_items+=\" /usr/bin/chvt /usr/bin/stty /usr/bin/bashclub-fbfill /usr/share/bashclub-zfsbootmenu/splash \"" >>/etc/zfsbootmenu/dracut.conf.d/bashclub.conf
 
 	# Hooks (hooks/): Farbschema für das Textmenü; Probe-Boot mit Rückfall
 	# (bashclub-be reboot) mit den Werkzeugen dafür im Image
@@ -168,7 +176,7 @@ EFI:
   Enabled: true
   SplashImage: /etc/zfsbootmenu/splash.bmp
 Kernel:
-  CommandLine: quiet loglevel=0 console=tty2 fbcon=vc:2-63 zbm.timeout=2 watchdog.stop_on_reboot=0
+  CommandLine: quiet loglevel=0 console=tty2 fbcon=vc:2-63 zbm.timeout=3 watchdog.stop_on_reboot=0
 C
 	generate-zbm --kernel "/boot/vmlinuz-$ABI" --kver "$ABI" >/build/generate.log 2>&1 || { tail -30 /build/generate.log; exit 1; }
 	ls -l /esp/EFI/zbm
@@ -194,7 +202,7 @@ C
 	for arg in quiet console=tty2 fbcon=vc:2-63; do
 		grep -qw -- "$arg" /build/cmdline || { echo "Kernel-Zeile ohne $arg"; exit 1; }
 	done
-	for f in usr/bin/chvt libexec/init.d/15-bashclub-keys; do
+	for f in usr/bin/chvt usr/bin/bashclub-fbfill usr/share/bashclub-zfsbootmenu/splash libexec/init.d/14-bashclub-splash libexec/init.d/15-bashclub-keys; do
 		lsinitrd /build/initrd.img | grep -q "$f\$" || { echo "$f fehlt im Image"; exit 1; }
 	done
 	lsinitrd -f usr/lib/zfsbootmenu-core.sh /build/initrd.img | grep -q "^bashclub_countdown()" || { echo "Ruhiger Start fehlt im Image"; exit 1; }
