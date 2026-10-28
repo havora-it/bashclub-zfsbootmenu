@@ -8,10 +8,12 @@
 #
 # <deb-verzeichnis>: Pakete aus bashclub-zfs-kernel (openzfs-*, Module)
 # <schlüssel>: signing_key.pem, signing_key.x509 (MOK, wie für die Module)
-# Ergebnis: zfsbootmenu.EFI (signiert, für shim als grubx64.efi, mit
-# bashclub-Logo als Startbild), vmlinuz-bootmenu und initramfs-bootmenu.img
+# BRAND: Marke (Paketname, Startbild, Farben des Textmenüs), Standard
+# branding/bashclub.env; eine andere Marke bringt eine Datei dieser Form mit
+# Ergebnis: zfsbootmenu.EFI (signiert, für shim als grubx64.efi, mit dem
+# Startbild der Marke), vmlinuz-bootmenu und initramfs-bootmenu.img
 # (BIOS über syslinux), memtest86+x64.efi (signiert, eigener Booteintrag über
-# shim) und memtest86+x64.bin (BIOS), SHA256SUMS, VERSION (für package.sh). Die Prüfsumme des
+# shim) und memtest86+x64.bin (BIOS), SHA256SUMS, VERSION und BRAND (für package.sh). Die Prüfsumme des
 # ZBM-Quelltexts steht in versions/.
 set -eu
 suite=$1
@@ -24,15 +26,58 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
+# Marke einlesen und prüfen; der Container bekommt sie geprüft in /brand
+# (BRAND mit den Werten, splash.svg, copyright)
+brand=${BRAND:-$here/branding/bashclub.env}
+brand_dir=$(cd "$(dirname "$brand")" && pwd)
+ZBM_COPYRIGHT=""
+# shellcheck disable=SC1090 # Datei der Marke, Shell-Syntax
+. "$brand_dir/$(basename "$brand")"
+fail() { echo "build.sh: Marke $brand: $*" >&2; exit 1; }
+case ${ZBM_PACKAGE:-} in
+"" | *[!a-z0-9.+-]* | [!a-z0-9]*) fail "ZBM_PACKAGE fehlt oder ist kein Paketname" ;;
+esac
+[ -n "${ZBM_BRAND:-}" ] && [ -n "${ZBM_MAINTAINER:-}" ] && [ -n "${ZBM_SOURCES:-}" ] || fail "ZBM_BRAND, ZBM_MAINTAINER und ZBM_SOURCES nötig"
+case ${ZBM_SPLASH_WIDTH:-} in "" | *[!0-9]*) fail "ZBM_SPLASH_WIDTH ist keine Zahl" ;; esac
+case ${ZBM_SPLASH_CANVAS:-} in "" | [0-9]*x[0-9]*) ;; *) fail "ZBM_SPLASH_CANVAS ist nicht <breite>x<höhe>" ;; esac
+case ${ZBM_SPLASH_CANVAS:-} in *x*[!0-9]* | *[!0-9]*x*) fail "ZBM_SPLASH_CANVAS ist nicht <breite>x<höhe>" ;; esac
+case ${ZBM_SPLASH_HINT:-} in *[\<\>\&\"]*) fail "ZBM_SPLASH_HINT ohne < > & \"" ;; esac
+[ -f "$brand_dir/${ZBM_SPLASH:-}" ] || fail "Startbild ZBM_SPLASH=${ZBM_SPLASH:-} fehlt"
+# shellcheck disable=SC2086 # Liste
+set -- $ZBM_PALETTE
+[ $# = 16 ] || fail "ZBM_PALETTE braucht 16 Farben, hat $#"
+for color; do
+	case $color in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;; *) fail "Farbe $color ist nicht rrggbb" ;; esac
+done
+[ -z "$ZBM_COPYRIGHT" ] || [ -f "$brand_dir/$ZBM_COPYRIGHT" ] || fail "ZBM_COPYRIGHT=$ZBM_COPYRIGHT fehlt"
+brand_tmp=$(mktemp -d)
+trap 'rm -r "${brand_tmp:?}"' EXIT
+q() { printf "%s='%s'\n" "$1" "$(printf %s "$2" | sed "s/'/'\\\\''/g")"; }
+{
+	q ZBM_PACKAGE "$ZBM_PACKAGE"
+	q ZBM_BRAND "$ZBM_BRAND"
+	q ZBM_MAINTAINER "$ZBM_MAINTAINER"
+	q ZBM_SOURCES "$ZBM_SOURCES"
+	q ZBM_SPLASH_WIDTH "$ZBM_SPLASH_WIDTH"
+	q ZBM_SPLASH_BACKGROUND "${ZBM_SPLASH_BACKGROUND:-black}"
+	q ZBM_SPLASH_CANVAS "${ZBM_SPLASH_CANVAS:-}"
+	q ZBM_SPLASH_HINT "${ZBM_SPLASH_HINT:-}"
+	q ZBM_SPLASH_HINT_COLOR "${ZBM_SPLASH_HINT_COLOR:-#b8bbc0}"
+	q ZBM_PALETTE "$*"
+} >"$brand_tmp/BRAND"
+cp "$brand_dir/$ZBM_SPLASH" "$brand_tmp/splash.svg"
+if [ -n "$ZBM_COPYRIGHT" ]; then cp "$brand_dir/$ZBM_COPYRIGHT" "$brand_tmp/copyright"; else : >"$brand_tmp/copyright"; fi
+chmod -R a+rX "$brand_tmp"
+
 # APT_PROXY (z. B. http://10.91.0.20:3142): Paket-Cache für apt im Container
-podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$out:/out" -e http_proxy="${APT_PROXY:-}" \
+podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$out:/out" -e http_proxy="${APT_PROXY:-}" \
 	-e VERSION="$version" -e ABI="$abi" "docker.io/library/debian:$suite" sh -euc '
 	export DEBIAN_FRONTEND=noninteractive
 	apt="apt-get -qq -y --no-install-recommends"
 	apt-get update -qq
 	$apt install ca-certificates curl make sbsigntool openssl \
 		libsort-versions-perl libboolean-perl libyaml-pp-perl fzf mbuffer kexec-tools \
-		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm memtest86+ efibootmgr zstd >/dev/null
+		dracut-core systemd-boot-efi bsdextrautils procps kmod binutils librsvg2-bin netpbm fonts-dejavu-core memtest86+ efibootmgr zstd >/dev/null
 	# Debian-Kernel (von Debian signiert) und unsere Module dazu
 	$apt install "linux-image-$ABI" >/dev/null
 	cd /debs
@@ -46,9 +91,30 @@ podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$
 	tar xzf "v$VERSION.tar.gz"
 	make -s -C "zfsbootmenu-$VERSION" core dracut >/dev/null
 
-	# Startbild: bashclub-Logo auf Schwarz (der Stub zeichnet es mittig vor ZBM)
-	rsvg-convert -w 640 --background-color=black /src/branding/bashclub-logo-horizontal-dark.svg \
-		| pngtopnm -mix -background black | ppmtobmp -bpp 24 >/etc/zfsbootmenu/splash.bmp
+	# Startbild der Marke (der Stub zeichnet es mittig vor ZBM)
+	. /brand/BRAND
+	# ZBM_SPLASH_CANVAS (z. B. 1024x768): Logo mittig auf einer Fläche in der
+	# Hintergrundfarbe, etwa wie ein Plymouth-Theme danach; außerhalb füllt
+	# der Stub schwarz
+	pad=cat
+	if [ -n "$ZBM_SPLASH_CANVAS" ]; then
+		pad="pnmpad -width=${ZBM_SPLASH_CANVAS%x*} -height=${ZBM_SPLASH_CANVAS#*x} -halign=0.5 -valign=0.5 -color=$ZBM_SPLASH_BACKGROUND"
+	fi
+	rsvg-convert -w "$ZBM_SPLASH_WIDTH" --background-color="$ZBM_SPLASH_BACKGROUND" /brand/splash.svg \
+		| pngtopnm -mix -background "$ZBM_SPLASH_BACKGROUND" >/build/logo.ppm
+	# ZBM_SPLASH_HINT: Zeile unter dem Logo (z. B. die Taste fürs Menü), oben
+	# gleich viel Abstand, damit das Logo in der Mitte bleibt
+	if [ -n "$ZBM_SPLASH_HINT" ]; then
+		w=$ZBM_SPLASH_WIDTH
+		printf "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%s\" height=\"48\"><text x=\"%s\" y=\"34\" text-anchor=\"middle\" font-family=\"DejaVu Sans\" font-size=\"15\" fill=\"%s\">%s</text></svg>" \
+			"$w" "$((w / 2))" "$ZBM_SPLASH_HINT_COLOR" "$ZBM_SPLASH_HINT" >/build/hint.svg
+		rsvg-convert --background-color="$ZBM_SPLASH_BACKGROUND" /build/hint.svg | pngtopnm -mix -background "$ZBM_SPLASH_BACKGROUND" >/build/hint.ppm
+		ppmmake "$ZBM_SPLASH_BACKGROUND" "$w" 48 >/build/space.ppm
+		pamcat -tb /build/space.ppm /build/logo.ppm /build/hint.ppm >/build/splash.ppm
+	else
+		cp /build/logo.ppm /build/splash.ppm
+	fi
+	$pad </build/splash.ppm | ppmtobmp -bpp 24 >/etc/zfsbootmenu/splash.bmp
 
 	# Speichertest im Power-Menü (Strg+X): BootNext auf den UEFI-Eintrag
 	# „bashclub memtest“; Skript und efibootmgr ins Image
@@ -65,6 +131,10 @@ podman run --rm -v "$here:/src:ro" -v "$debs:/debs:ro" -v "$keys:/keys:ro" -v "$
 		mkdir -p /etc/zfsbootmenu/hooks/$stage
 		install -m 0755 /src/hooks/$stage/* /etc/zfsbootmenu/hooks/$stage/
 	done
+	# Farben der Marke ins Textmenü
+	colors=/etc/zfsbootmenu/hooks/early-setup.d/10-bashclub-colors
+	sed -i "s/^PALETTE=.*/PALETTE=\"$ZBM_PALETTE\"/" "$colors"
+	grep -qx "PALETTE=\"$ZBM_PALETTE\"" "$colors" || { echo "Farben nicht gesetzt"; exit 1; }
 	echo "install_items+=\" /usr/bin/wdctl /usr/bin/umount /usr/bin/mv /usr/bin/sync /usr/bin/udevadm \"" >>/etc/zfsbootmenu/dracut.conf.d/bashclub.conf
 
 	# Ohne BootMountPoint hängt generate-zbm nichts ein, schreibt direkt nach ImageDir
@@ -109,6 +179,9 @@ C
 	cp /esp/EFI/zbm/vmlinuz-bootmenu /esp/EFI/zbm/initramfs-bootmenu.img /out/
 	# Versionen für das Paket (package.sh)
 	printf "ZBM_VERSION=%s\nZFS_VERSION=%s\n" "$VERSION" "$(dpkg-query -W -f "\${Version}" openzfs-zfsutils | cut -d- -f1)" >/out/VERSION
+	# Marke für das Paket (package.sh): Name, Beschreibung, copyright
+	cp /brand/BRAND /out/BRAND
+	cp /brand/copyright /out/COPYRIGHT.brand
 	# Für Quellcode und Lizenzen (package.sh, CI): alle Pakete des Build-
 	# Containers (Obermenge dessen, was ins Image kommt), Lizenz von ZFSBootMenu
 	dpkg-query -W -f "\${Package} \${Version}\n" | sort >/out/PACKAGES

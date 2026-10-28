@@ -1,9 +1,10 @@
 #!/bin/sh
 # shellcheck disable=SC1111,SC2086 # deutsche Anführungszeichen; echo ohne Anführung fasst Leerzeichen zusammen
-# bashclub-zbm-update: ZFSBootMenu aus dem Paket bashclub-zfsbootmenu auf
-# jede ESP des Boot-Pools bringen. Läuft nach jeder Installation bzw.
-# Aktualisierung des Pakets (postinst) und wenn sich shim oder Debians
-# signiertes GRUB ändern (dpkg-Trigger); der Installer ruft es mit --install.
+# bashclub-zbm-update: ZFSBootMenu aus dem Paket bashclub-zfsbootmenu (bzw.
+# dem einer anderen Marke, gleiche Pfade) auf jede ESP des Boot-Pools
+# bringen. Läuft nach jeder Installation bzw. Aktualisierung des Pakets
+# (postinst) und wenn sich shim oder Debians signiertes GRUB ändern
+# (dpkg-Trigger); der Installer ruft es mit --install.
 #
 # Je ESP:
 #   EFI/bashclub/   shim + mmx64 + ZBM (als grubx64.efi, so lädt shim es)
@@ -209,7 +210,9 @@ ensure_entry() { # <esp> <label> <pfad> [any] → gibt die Bootnummer aus
 }
 
 if [ $list = 1 ]; then
-	say "Quelle: $SRC ($(dpkg-query -W -f '${Version}' bashclub-zfsbootmenu 2>/dev/null || echo 'ohne Paket'))"
+	# bashclub-zfsbootmenu oder das Paket einer anderen Marke (gleiche Pfade)
+	owner=$(dpkg-query -S "$SRC/zfsbootmenu.EFI" 2>/dev/null | cut -d: -f1)
+	say "Quelle: $SRC (${owner:+$owner }$(dpkg-query -W -f '${Version}' "${owner:-bashclub-zfsbootmenu}" 2>/dev/null || echo 'ohne Paket'))"
 fi
 
 failed=0 done_count=0 n=0 front="" back=""
