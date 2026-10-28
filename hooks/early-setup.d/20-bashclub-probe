@@ -45,6 +45,8 @@ done
 
 if [ "$next" = failed ]; then
 	log "$new nicht bestätigt, starte bootfs ($old)"
+	# Immer sichtbar, auch beim ruhigen Start (bashclub_countdown zeigt es)
+	printf '%s\n' "Probe boot of $new failed." "Starting previous boot environment $old." >/run/bashclub-notice
 	exit 0
 fi
 # Für den boot-sel-Hook: diesen Start das neue BE probieren

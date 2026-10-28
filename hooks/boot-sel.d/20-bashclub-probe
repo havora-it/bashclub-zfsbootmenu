@@ -32,4 +32,8 @@ echo "$kcl" | kcl_tokenize >"${BASE}/cmdline"
 kexec_kernel "$sel"
 rm -f "${BASE}/cmdline"
 echo "<3>bashclub-probe: kexec von $new gescheitert, starte $old" >/dev/kmsg
+# Immer sichtbar, auch beim ruhigen Start
+bashclub_unquiet
+printf '\n%s\n%s\n' "Probe boot: cannot start $new." "Starting previous boot environment $old ..." >"${control_term:-/dev/tty1}"
+sleep 5
 exit 0

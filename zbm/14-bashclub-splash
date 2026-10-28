@@ -1,0 +1,15 @@
+#!/bin/bash
+# Ruhiger Start (zbm/bashclub-quiet.sh), Teil von zfsbootmenu-init: Den
+# Rand um das Startbild, den der Stub schwarz füllt, in der Hintergrundfarbe
+# der Marke füllen (bashclub-fbfill), sodass bis zum Start des Systems der
+# ganze Bildschirm in ihr steht. Werte aus build.sh (Farbe, Größe des
+# Startbilds); bei schwarzem Hintergrund gibt es nichts zu tun.
+[ "${ZFSBOOTMENU_INITIALIZATION}" = "yes" ] || return 0
+bashclub_quiet || return 0
+[ -r /usr/share/bashclub-zfsbootmenu/splash ] || return 0
+read -r _bashclub_bg _bashclub_size </usr/share/bashclub-zfsbootmenu/splash
+if [ "${_bashclub_bg}" != 000000 ] && [ -c /dev/fb0 ]; then
+  /usr/bin/bashclub-fbfill /dev/fb0 "${_bashclub_bg}" "${_bashclub_size}" ||
+    zwarn "bashclub: Rand um das Startbild nicht gefüllt (bashclub-fbfill: $?)"
+fi
+unset _bashclub_bg _bashclub_size
