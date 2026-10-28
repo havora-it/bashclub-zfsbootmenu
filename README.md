@@ -24,7 +24,19 @@ Läuft vollständig in einem Container `debian:<suite>`. Neue Debian-Versionen w
 
 Ergebnis: `zfsbootmenu.EFI` (signiert, für shim als `grubx64.efi`), `vmlinuz-bootmenu`, `initramfs-bootmenu.img`, `memtest86+x64.efi` (signiert), `memtest86+x64.bin` (BIOS), `SHA256SUMS`.
 
-Im ZBM-Menü öffnet **Strg+X** das Power-Menü: „Reboot to UEFI Firmware“ und „Speichertest / Memory test (memtest86+)“ (setzt den UEFI-Eintrag „bashclub memtest“ als nächsten Start; nur unter UEFI). In der Recovery-Shell gibt es `firmware-setup`. Das Textmenü nutzt das Farbschema der Marke (Konsolenpalette per early-setup-Hook, `ZBM_PALETTE`), der Countdown ist 3 s.
+Im ZBM-Menü öffnet **Strg+X** das Power-Menü: „Reboot to UEFI Firmware“ und „Speichertest / Memory test (memtest86+)“ (setzt den UEFI-Eintrag „bashclub memtest“ als nächsten Start; nur unter UEFI). In der Recovery-Shell gibt es `firmware-setup`. Das Textmenü nutzt das Farbschema der Marke (Konsolenpalette per early-setup-Hook, `ZBM_PALETTE`).
+
+## Ruhiger Start
+
+Solange der Start in Ordnung ist, steht unter UEFI durchgehend das Startbild der Marke mit „Press Esc for boot menu“ da, bis das System per kexec startet und Plymouth übernimmt: kein Countdown, keine Meldungen. So geht es (`zbm/`, `build.sh`):
+
+- **Kernel-Zeile im signierten Image:** `quiet loglevel=0 console=tty2 fbcon=vc:2-63 zbm.timeout=2 watchdog.stop_on_reboot=0`. Debians Kernel übernimmt die Framebuffer-Konsole sofort (ohne „deferred takeover“) und löschte dabei das Startbild. Mit `fbcon=vc:2-63` bleibt tty1 ohne Framebuffer-Konsole: Das Bild des Stubs bleibt stehen. ZFSBootMenu läuft auf tty2 (`console=tty2`), alles, was es zeichnet, bleibt dort unsichtbar.
+- **Wartezeit ohne Countdown:** `bashclub_countdown` ersetzt den Countdown von `zfsbootmenu-init` und wartet 2 s still auf Esc (Menü) oder Enter (sofort starten). Die Tasten liest es von der sichtbaren Konsole, die `init.d/15-bashclub-keys` gleich nach dem Start von ZFSBootMenu öffnet: Ein Esc während des Startbilds bleibt liegen und wirkt, sobald die Wartezeit beginnt.
+- **Sichtbar, sobald ZFSBootMenu etwas braucht** (`bashclub_unquiet`, Wechsel auf tty2): Esc, jede Meldung von ZFSBootMenu (`timed_prompt`, z. B. Pool nicht importierbar, kein Kernel), Passphrase (`zfs load-key -L prompt`), Notfall-Shell, und Hinweise aus `/run/bashclub-notice`: Ein gescheiterter Probe-Boot meldet dort „Probe boot of … failed. Starting previous boot environment …“ und wartet 10 s (Enter startet, Esc öffnet das Menü). Scheitert der kexec des neuen Stands, steht das 5 s auf dem Schirm. Von Hand zeigt **Alt+F2** ZFSBootMenu jederzeit.
+- **Wartezeit 2 s:** Die Tastatur gehört ZFSBootMenu erst gut 2–3 s nach dem Erscheinen des Startbilds (Kernel und initramfs laden, Pools importieren; gemessen in einer VM: Startbild bis Wartezeit 3,7 s), Tasten davor gehen verloren. Mit 2 s Wartezeit steht der Hinweis also gut 5,5 s da, und Esc wirkt in den letzten etwa 3 s davon; wer Esc gedrückt hält oder mehrmals drückt, kommt sicher ins Menü. Mehr Wartezeit verlängert jeden Start, weniger lässt zu wenig Zeit zum Reagieren.
+- **BIOS:** syslinux hat seine eigene Kernel-Zeile ohne `console=tty2`, ZFSBootMenu läuft wie gewohnt auf tty1 mit sichtbarem Countdown (3 s): ohne Startbild wüsste sonst niemand von Esc.
+
+Grenzen: Der Stub (systemd-stub) füllt den Bildschirm außerhalb des Startbilds immer schwarz (fest im Stub, Apple: grau) und zeichnet kein Bild, das größer als der Bildschirm ist. Die Auflösung der Firmware ist beim Bauen unbekannt; ein Startbild mit farbiger Fläche (`ZBM_SPLASH_CANVAS`) hat deshalb auf größeren Bildschirmen einen schwarzen Rand. Ein schwarzer Hintergrund der Marke vermeidet ihn. Zwischen kexec und Plymouth übernimmt der Kernel des Systems die Konsole und zeigt etwa 1 s eine schwarze Fläche (ohne Text, ohne Cursor, siehe `bashclub-os`).
 
 **Stand 2026-10-23:** ZBM 3.1.0 mit OpenZFS 2.4.4 und Kernel 6.12.113+deb13 gebaut und signiert (`sbverify`: OK). Der Boot unter Secure Boot wird mit dem Installer aus `bashclub-os` geprüft.
 
@@ -43,7 +55,7 @@ package.sh trixie <ausgabe> <pakete>
 | `ZBM_BRAND`, `ZBM_MAINTAINER` | Name der Marke in der Paketbeschreibung, Maintainer |
 | `ZBM_SOURCES` | Adresse des Quellcode-Manifests (`@PACKAGE@`, `@VERSION@`) für `copyright` |
 | `ZBM_SPLASH`, `ZBM_SPLASH_WIDTH`, `ZBM_SPLASH_BACKGROUND`, `ZBM_SPLASH_CANVAS` | Startbild als SVG (Pfad relativ zur Datei), Breite in Pixeln, Hintergrund; optional eine Fläche `<breite>x<höhe>` in der Hintergrundfarbe mit dem Logo in der Mitte, passend zu einem Plymouth-Theme mit farbigem Grund (außerhalb füllt der Stub schwarz) |
-| `ZBM_SPLASH_HINT`, `ZBM_SPLASH_HINT_COLOR` | Zeile unter dem Logo, Standard „Press Esc for boot menu“ (Englisch für jede Marke; Esc wirkt während der Wartezeit von ZBM, `zbm.timeout=3`), leer: keine |
+| `ZBM_SPLASH_HINT`, `ZBM_SPLASH_HINT_COLOR` | Zeile unter dem Logo, Standard „Press Esc for boot menu“ (Englisch für jede Marke; Esc wirkt bis zum Ende der Wartezeit von ZBM, siehe „Ruhiger Start“), leer: keine |
 | `ZBM_PALETTE` | 16 Farben der Konsole (`rrggbb`, Index 0–15) für das Textmenü: 0 Hintergrund, 3 Akzent, 7 Text |
 | `ZBM_COPYRIGHT` | optional: weitere DEP-5-Absätze für `copyright`, z. B. Lizenz bzw. Markenhinweis des Startbilds |
 
