@@ -1,0 +1,199 @@
+#!/bin/bash
+# shellcheck disable=SC2154 # BASE, import_policy, spl_hostid, control_term: /etc/zfsbootmenu.conf
+# Boot-Pool per GUID statt per Name (Phase early-setup, vor dem Import aller
+# Pools durch ZFSBootMenu, unter UEFI und BIOS).
+#
+# ZFSBootMenu importiert in init.d/50-import-pools alle Pools nach Namen
+# (zpool import -a). Hängt eine zweite Platte mit einem Pool desselben Namens
+# am Rechner (z. B. eine Sicherung oder die Platte eines anderen Servers mit
+# „rpool“), gewinnt zufällig einer der beiden, und es startet womöglich das
+# falsche System. Dieser Hook bestimmt den Boot-Pool per GUID und importiert
+# ihn vorab; zpool import -a scheitert danach am Namen des anderen Pools und
+# lässt ihn liegen, Pools mit anderen Namen importiert ZFSBootMenu wie gewohnt.
+#
+# GUID des Boot-Pools, in dieser Reihenfolge:
+#   1. Kernel-Zeile bashclub.pool=<guid> (BIOS: syslinux.cfg der ESP, schreibt
+#      bashclub-zbm-update; von Hand: einmalig in der Zeile ergänzen)
+#   2. UEFI: die ESP, von der gestartet wurde (LoaderDevicePartUUID, setzt der
+#      systemd-stub des Images), und dort die Datei bashclub/pool
+#      (bashclub-zbm-update)
+#   3. UEFI ohne diese Datei: der Pool auf derselben Platte wie diese ESP,
+#      wenn es genau einer ist
+# Gibt es keine GUID (bzw. ist sie nicht unter den gefundenen Pools) und
+# tragen mehrere Pools denselben Namen, fragt ein Auswahlmenü (GUID, Platte,
+# Größe, zuletzt benutzt von). Ohne doppelte Namen bleibt alles wie bei
+# ZFSBootMenu üblich. „ask“ statt der GUID (Kernel-Zeile bzw. Datei) erzwingt
+# das Menü.
+#
+# Hostid: ZFSBootMenu gibt seine Hostid per spl.spl_hostid an das System
+# weiter. Damit es immer die Hostid der Installation ist (die im Label des
+# Pools), übernimmt der Hook sie vor dem Import, außer die Kernel-Zeile setzt
+# spl_hostid oder zbm.import_policy ist nicht „hostid“.
+for src in /lib/profiling-lib.sh /etc/zfsbootmenu.conf /lib/kmsg-log-lib.sh /lib/zfsbootmenu-core.sh; do
+	# shellcheck disable=SC1090
+	source "$src" >/dev/null 2>&1 || exit 0
+done
+
+LOADER_PART=/sys/firmware/efi/efivars/LoaderDevicePartUUID-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+FILE=bashclub/pool
+mnt=/run/bashclub-bootpool-esp
+log() { echo "<4>bashclub-bootpool: $*" >/dev/kmsg; }
+
+# Alle Pools auf den Platten: je Gerät eine Zeile
+#   <guid>|<name>|<hostid>|<hostname>|<gerät>|<größe>|<platte>
+# aus dem Label (zdb -l, braucht kein Modul und importiert nichts)
+scan() {
+	local dev type pk size label name guid hostid host disk
+	while read -r dev type size pk; do
+		case $type in part | disk) ;; *) continue ;; esac
+		label=$(zdb -l "$dev" 2>/dev/null) || continue
+		name=$(sed -n "s/^ *name: '\(.*\)'$/\1/p" <<<"$label" | head -n 1)
+		guid=$(sed -n 's/^ *pool_guid: \([0-9]*\)$/\1/p' <<<"$label" | head -n 1)
+		if [ -z "$name" ] || [ -z "$guid" ]; then continue; fi
+		hostid=$(sed -n 's/^ *hostid: \([0-9]*\)$/\1/p' <<<"$label" | head -n 1)
+		host=$(sed -n "s/^ *hostname: '\(.*\)'$/\1/p" <<<"$label" | head -n 1)
+		disk=${pk:-$dev}
+		printf '%s|%s|%s|%s|%s|%s|%s\n' "$guid" "$name" "$hostid" "$host" "$dev" "$size" "$disk"
+	done < <(lsblk -lnpo NAME,TYPE,SIZE,PKNAME 2>/dev/null)
+}
+
+udevadm settle -t 10 >/dev/null 2>&1
+found=$(scan)
+[ -n "$found" ] || exit 0
+
+# Nur Werkzeuge aus dem Image (awk, sed, grep; kein cut, uniq)
+has_guid() { awk -F'|' -v g="$1" '$1 == g { f = 1 } END { exit !f }' <<<"$found"; }
+names_dup() { awk -F'|' '!seen[$1]++ { n[$2]++ } END { for (k in n) if (n[k] > 1) exit 0; exit 1 }' <<<"$found"; }
+
+# GUID aus der Kernel-Zeile, der Start-ESP oder deren Platte
+guid=""
+source=""
+read -r -a words </proc/cmdline
+for word in "${words[@]}"; do
+	case $word in bashclub.pool=*) guid=${word#bashclub.pool=} source="Kernel-Zeile" ;; esac
+done
+case $guid in
+"" | ask) ;;
+*[!0-9]*) log "bashclub.pool=$guid ist keine GUID, ignoriert"; guid="" ;;
+esac
+
+if [ -z "$guid" ] && [ -r "$LOADER_PART" ]; then
+	# UTF-16LE nach 4 Byte Attributen, Großbuchstaben
+	part=""
+	for byte in $(od -An -tx1 -v -j4 "$LOADER_PART"); do
+		[ "$byte" = 00 ] || part+=$(printf '%b' "\\x$byte")
+	done
+	part=${part,,}
+	esp=""
+	if [ -n "$part" ]; then
+		esp=$(lsblk -lnpo NAME,PARTUUID 2>/dev/null | awk -v p="$part" 'tolower($2) == p { print $1; exit }')
+	fi
+	if [ -n "$esp" ]; then
+		mkdir -p "$mnt"
+		if mount -o ro -t vfat "$esp" "$mnt" 2>/dev/null; then
+			if [ -f "$mnt/$FILE" ]; then
+				read -r guid <"$mnt/$FILE"
+				source="$esp:/$FILE"
+				case $guid in ask) ;; "" | *[!0-9]*) log "$esp:/$FILE ohne GUID, ignoriert"; guid="" ;; esac
+			fi
+			umount "$mnt"
+		fi
+		if [ -z "$guid" ]; then
+			disk=$(lsblk -dno PKNAME "$esp" 2>/dev/null)
+			on_disk=$(awk -F'|' -v d="/dev/$disk" '$7 == d && !seen[$1]++ { print $1 }' <<<"$found")
+			if [ -n "$disk" ] && [ "$(grep -c . <<<"$on_disk")" = 1 ]; then
+				guid=$on_disk
+				source="Pool auf der Platte der Start-ESP $esp"
+			fi
+		fi
+	else
+		log "Start-ESP $part nicht gefunden"
+	fi
+fi
+
+if [ -n "$guid" ] && [ "$guid" != ask ] && ! has_guid "$guid"; then
+	log "Pool $guid ($source) nicht gefunden"
+	guid=""
+fi
+
+# Hostid des Labels übernehmen, dann per GUID importieren (nur lesend, wie
+# ZFSBootMenu). Rückgabe 0: importiert
+import_guid() {
+	local id=$1 hostid
+	if zpool list -H -o guid 2>/dev/null | grep -qx "$id"; then
+		return 0
+	fi
+	hostid=$(awk -F'|' -v g="$id" '$1 == g && $3 != "" { print $3; exit }' <<<"$found")
+	if [ -z "$spl_hostid" ] && [ "$import_policy" = hostid ] && [ -n "$hostid" ] && [ "$hostid" != 0 ]; then
+		hostid=$(printf '%08x' "$hostid")
+		if write_hostid "$hostid"; then
+			echo -n "$hostid" >"${BASE}/spl_hostid"
+			log "Hostid $hostid aus dem Label von $id"
+		fi
+	fi
+	read_write='' import_pool "$id"
+}
+
+# Auswahl, wenn sich der Boot-Pool nicht bestimmen ließ (immer sichtbar)
+choose() {
+	local guids=() g i answer lines
+	mapfile -t guids < <(awk -F'|' '!seen[$1]++ { print $1 }' <<<"$found")
+	bashclub_unquiet
+	while true; do
+		tput clear 2>/dev/null
+		echo
+		colorize red "Several pools share a name and the boot disk is unknown.\n"
+		echo "Select the pool to boot (by GUID):"
+		echo
+		i=0
+		for g in "${guids[@]}"; do
+			i=$((i + 1))
+			lines=$(awk -F'|' -v g="$g" '$1 == g' <<<"$found")
+			IFS='|' read -r _ name hostid host _ <<<"$(head -n 1 <<<"$lines")"
+			printf '  %s) %s  GUID %s' "$i" "$(colorize cyan "$name")" "$g"
+			[ -n "$host" ] && printf '  last used by %s' "$host"
+			[ -n "$hostid" ] && printf ' (hostid %08x)' "$hostid"
+			echo
+			while IFS='|' read -r _ _ _ _ dev size disk; do
+				printf '       %s  %s  %s\n' "$dev" "$size" \
+					"$(lsblk -dno MODEL,SERIAL "$disk" 2>/dev/null | sed 's/  */ /g')"
+			done <<<"$lines"
+		done
+		echo
+		echo "  s) recovery shell"
+		echo
+		read -r -p "Pool [1-$i]: " answer
+		case $answer in
+		s | S) emergency_shell "select a pool by GUID: zpool import -N -o readonly=on <guid>" ;;
+		*[!0-9]* | "") ;;
+		*)
+			if [ "$answer" -ge 1 ] && [ "$answer" -le "$i" ]; then
+				guid=${guids[$((answer - 1))]}
+				log "Auswahl: $guid"
+				if import_guid "$guid"; then
+					return 0
+				fi
+				colorize red "Cannot import pool $guid, see zpool import.\n"
+				sleep 3
+			fi
+			;;
+		esac
+		# Von Hand in der Shell importiert: fertig
+		zpool list -H -o name 2>/dev/null | grep -q . && return 0
+	done
+}
+
+if [ -n "$guid" ] && [ "$guid" != ask ]; then
+	log "Boot-Pool $guid ($source)"
+	if import_guid "$guid"; then
+		echo "$guid" >"${BASE}/bashclub-bootpool"
+		exit 0
+	fi
+	log "Import von $guid gescheitert"
+fi
+# Unbestimmt: ohne doppelte Namen wie üblich, sonst fragen
+if [ "$guid" = ask ] || names_dup; then
+	log "Boot-Pool nicht bestimmbar, Auswahl"
+	choose && echo "$guid" >"${BASE}/bashclub-bootpool"
+fi
+exit 0
