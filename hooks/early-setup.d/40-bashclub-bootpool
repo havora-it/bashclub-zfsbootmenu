@@ -157,7 +157,8 @@ choose() {
 			lines=$(awk -F'|' -v g="$g" '$1 == g' <<<"$found")
 			IFS='|' read -r _ name hostid host _ <<<"$(head -n 1 <<<"$lines")"
 			printf '  %s) %s  GUID %s' "$i" "$(colorize cyan "$name")" "$g"
-			[ -n "$host" ] && printf '  last used by %s' "$host"
+			# „(none)“: ohne Rechnernamen geschrieben (z. B. aus dem initramfs)
+			case $host in "" | "(none)") ;; *) printf '  last used by %s' "$host" ;; esac
 			[ -n "$hostid" ] && printf ' (hostid %08x)' "$hostid"
 			echo
 			while IFS='|' read -r _ _ _ _ dev size disk; do
