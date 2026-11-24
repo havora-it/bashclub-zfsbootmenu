@@ -143,7 +143,9 @@ import_guid() {
 # Auswahl, wenn sich der Boot-Pool nicht bestimmen ließ (immer sichtbar)
 choose() {
 	local guids=() g i answer lines
-	mapfile -t guids < <(awk -F'|' '!seen[$1]++ { print $1 }' <<<"$found")
+	# Nach GUID sortiert: dieselbe Reihenfolge bei jedem Start, auch wenn sich
+	# die Gerätenamen ändern (z. B. eine USB-Platte wird sda)
+	mapfile -t guids < <(awk -F'|' '!seen[$1]++ { print $1 }' <<<"$found" | sort)
 	bashclub_unquiet
 	while true; do
 		tput clear 2>/dev/null
