@@ -1,8 +1,10 @@
 #!/bin/bash
 # Probe-Boot mit Rückfall (bashclub-be reboot, bashclub-os #11), Phase
-# early-setup: läuft bei jedem Start vor dem Pool-Import, unter UEFI und BIOS.
+# early-setup: läuft bei jedem Start vor dem Pool-Import durch ZFSBootMenu,
+# nach 40-bashclub-bootpool, unter UEFI und BIOS.
 #
-# Zustand: Datei bashclub/probe auf jeder ESP, eine Zeile
+# Zustand: Datei bashclub/probe auf den ESPs der Platten des Boot-Pools, eine
+# Zeile
 #   <neues BE>|<altes BE>|<versuch>|<watchdog-sekunden>
 # bashclub-be legt sie mit Versuch 0 an und setzt bootfs auf das alte BE.
 # Versuch 0 → 1: dieser Start probiert das neue BE (boot-sel-Hook kexect es),
@@ -11,23 +13,41 @@
 # Versuch 1 → failed: ZFSBootMenu startet normal bootfs, also das alte BE;
 #   bashclub-be meldet dort den Fehlschlag.
 # Ohne diesen Hook (z. B. älteres ZBM als Rückfall) startet immer bootfs.
+#
+# ESPs: nur die der Platten des Boot-Pools, und zwar alle (Mirror, RAIDZ: jede Platte
+# des Pools muss gleich starten): gelesen von der ersten mit Zustand, geschrieben auf
+# alle. ESPs fremder Platten (USB-Stick, Platte eines anderen Servers) bleiben
+# unberührt. Den Boot-Pool (GUID) und die Platten seiner vdevs legt
+# 40-bashclub-bootpool ab (bashclub-bootpool, bashclub-pools); ist der
+# Boot-Pool unbestimmt (keine GUID, keine doppelten Namen), zählen die ESPs
+# auf Platten mit einem ZFS-Pool.
 STATE=bashclub/probe
 ESP_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
 mnt=/run/bashclub-esp
 log() { echo "<4>bashclub-probe: $*" >/dev/kmsg; }
 
-udevadm settle -t 10 >/dev/null 2>&1
+base=${BASE:-/zfsbootmenu}
+# Platten des Boot-Pools: Zeilen <guid>|<name>|<hostid>|<host>|<gerät>|<größe>|<platte>
+[ -s "$base/bashclub-pools" ] || exit 0
+guid=""
+[ -s "$base/bashclub-bootpool" ] && read -r guid <"$base/bashclub-bootpool"
+[ -n "$guid" ] || log "Boot-Pool unbestimmt, ESPs aller Platten mit ZFS-Pool"
+esps=()
+while read -r disk; do
+	while read -r part type; do
+		[ "${type,,}" = "$ESP_TYPE" ] && esps+=("$part")
+	done < <(lsblk -lnpo NAME,PARTTYPE "$disk" 2>/dev/null)
+done < <(awk -F'|' -v g="$guid" '(g == "" || $1 == g) && $7 != "" && !seen[$7]++ { print $7 }' "$base/bashclub-pools")
+[ "${#esps[@]}" -gt 0 ] || exit 0
+
 mkdir -p "$mnt"
-line="" esps=()
-while read -r part type; do
-	[ "${type,,}" = "$ESP_TYPE" ] || continue
+line=""
+for part in "${esps[@]}"; do
 	mount -t vfat "$part" "$mnt" 2>/dev/null || continue
-	if [ -f "$mnt/$STATE" ]; then
-		[ -n "$line" ] || line=$(head -n 1 "$mnt/$STATE")
-		esps+=("$part")
-	fi
+	[ -f "$mnt/$STATE" ] && line=$(head -n 1 "$mnt/$STATE")
 	umount "$mnt"
-done < <(lsblk -lnpo NAME,PARTTYPE 2>/dev/null)
+	[ -n "$line" ] && break
+done
 [ -n "$line" ] || exit 0
 
 IFS='|' read -r new old tries wdsec <<<"$line"
@@ -36,8 +56,11 @@ case "$tries" in
 1) next=failed ;;
 *) exit 0 ;;
 esac
+# Auf alle ESPs des Boot-Pools, auch die ohne Zustand (z. B. ein Schreibfehler
+# von bashclub-be): jede Platte startet beim nächsten Mal gleich
 for part in "${esps[@]}"; do
-	mount -t vfat "$part" "$mnt" 2>/dev/null || continue
+	mount -t vfat "$part" "$mnt" 2>/dev/null || { log "$part lässt sich nicht einhängen"; continue; }
+	mkdir -p "$mnt/${STATE%/*}"
 	printf '%s|%s|%s|%s\n' "$new" "$old" "$next" "$wdsec" >"$mnt/$STATE.new" && mv -f "$mnt/$STATE.new" "$mnt/$STATE"
 	sync
 	umount "$mnt"

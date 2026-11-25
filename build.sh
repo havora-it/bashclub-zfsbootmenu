@@ -146,6 +146,11 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 	[ "$(grep -c "^  bashclub_unquiet\$" "$lib")" = 2 ] && [ "$(grep -c "bashclub_unquiet; zfs load-key -L prompt" "$lib")" = 2 ] \
 		&& grep -q "^  if bashclub_countdown -d" "$init" || { echo "Ruhiger Start: ZBM nicht angepasst"; exit 1; }
 	install -m 0755 /src/zbm/14-bashclub-splash /src/zbm/15-bashclub-keys /usr/share/zfsbootmenu/init.d/
+	# Pool-Teil von root= per GUID (zbm/bashclub-rootguid.sh): das gestartete
+	# System importiert genau den Pool, aus dem ZBM den Kernel geladen hat
+	cat /src/zbm/bashclub-rootguid.sh >>"$lib"
+	sed -i -f /src/zbm/bashclub-rootguid.sed "$lib"
+	[ "$(grep -c "^    --command-line=\"\${root_prefix}\$( bashclub_root_fs " "$lib")" = 1 ] || { echo "root= per GUID: ZBM nicht angepasst"; exit 1; }
 	# Hostid des Images (vom Build-Container) verwerfen, siehe zbm/19-bashclub-hostid
 	install -m 0755 /src/zbm/19-bashclub-hostid /usr/share/zfsbootmenu/init.d/
 	echo "install_items+=\" /usr/bin/chvt /usr/bin/stty /usr/bin/bashclub-fbfill /usr/share/bashclub-zfsbootmenu/splash \"" >>/etc/zfsbootmenu/dracut.conf.d/bashclub.conf
@@ -198,7 +203,7 @@ C
 	# Probe-Boot: Hooks und Werkzeuge im initramfs, Watchdog übersteht kexec
 	objcopy -O binary --only-section=.initrd /out/zfsbootmenu.EFI /build/initrd.img
 	# Boot-Pool per GUID (hooks/early-setup.d/40-bashclub-bootpool) mit zdb, lsblk, od
-	for f in hooks/early-setup.d/20-bashclub-probe hooks/boot-sel.d/20-bashclub-probe hooks/early-setup.d/40-bashclub-bootpool \
+	for f in hooks/early-setup.d/50-bashclub-probe hooks/boot-sel.d/20-bashclub-probe hooks/early-setup.d/40-bashclub-bootpool \
 		usr/bin/wdctl usr/bin/udevadm bin/zdb bin/lsblk bin/od; do
 		lsinitrd /build/initrd.img | grep -q "$f\$" || { echo "$f fehlt im Image"; exit 1; }
 	done
@@ -211,6 +216,7 @@ C
 		lsinitrd /build/initrd.img | grep -q "$f\$" || { echo "$f fehlt im Image"; exit 1; }
 	done
 	lsinitrd -f usr/lib/zfsbootmenu-core.sh /build/initrd.img | grep -q "^bashclub_countdown()" || { echo "Ruhiger Start fehlt im Image"; exit 1; }
+	lsinitrd -f usr/lib/zfsbootmenu-core.sh /build/initrd.img | grep -q "^bashclub_root_fs()" || { echo "root= per GUID fehlt im Image"; exit 1; }
 	cp /esp/EFI/zbm/vmlinuz-bootmenu /esp/EFI/zbm/initramfs-bootmenu.img /out/
 	# Versionen für das Paket (package.sh)
 	printf "ZBM_VERSION=%s\nZFS_VERSION=%s\n" "$VERSION" "$(dpkg-query -W -f "\${Version}" openzfs-zfsutils | cut -d- -f1)" >/out/VERSION

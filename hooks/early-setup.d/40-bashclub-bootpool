@@ -60,6 +60,8 @@ scan() {
 udevadm settle -t 10 >/dev/null 2>&1
 found=$(scan)
 [ -n "$found" ] || exit 0
+# Für early-setup.d/50-bashclub-probe: Platten der Pools (ESPs des Boot-Pools)
+printf '%s\n' "$found" >"${BASE}/bashclub-pools"
 
 # Nur Werkzeuge aus dem Image (awk, sed, grep; kein cut, uniq)
 has_guid() { awk -F'|' -v g="$1" '$1 == g { f = 1 } END { exit !f }' <<<"$found"; }
