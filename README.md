@@ -55,7 +55,11 @@ Ist keine GUID bestimmbar (bzw. der Pool nicht da) und tragen mehrere Pools dens
 
 **Hostid:** ZFSBootMenu gibt seine Hostid per `spl.spl_hostid` an das gestartete System weiter. Das dracut-Modul von OpenZFS legt beim Bau immer eine `/etc/hostid` ins Image (im Container aus dessen Adresse, für jedes Image gleich, bisher `580a4a02`); `init.d/19-bashclub-hostid` verwirft sie beim Start. Der Hook übernimmt vor dem Import die Hostid aus dem Label des Boot-Pools, so bekommt das System immer die Hostid seiner Installation (`bashclub-os` vergibt je Installation eine eigene). `spl_hostid=` auf der Kernel-Zeile und `zbm.import_policy` gelten weiter.
 
-Grenzen: Ein blockweise kopierter Pool (dieselbe GUID) bleibt ununterscheidbar. Startet man im Menü bewusst eine Kopie desselben Systems (z. B. eine Sicherung per `zfs send`), während das Original angeschlossen ist, kommt der Kernel aus der Kopie, das initramfs des Systems importiert aber nach Namen bzw. aus seiner `zpool.cache` das Original.
+**GUID auch für das gestartete System:** ZFSBootMenu übergibt `root=zfs:<pool>/<be>`; das initramfs importiert danach nach Namen und, wenn das an zwei gleichnamigen Pools scheitert, aus seiner `zpool.cache`. Startet man im Menü bewusst eine Kopie desselben Systems (z. B. eine Sicherung per `zfs send`), während das Original angeschlossen ist, käme so der Kernel aus der Kopie, Root aber aus dem Original. Deshalb setzt `kexec_kernel` statt des Poolnamens die GUID ein (`root=zfs:<guid>/ROOT/debian`, `zbm/bashclub-rootguid.sh`, per `zbm/bashclub-rootguid.sed` eingebaut): Das zfs-Skript von initramfs-tools importiert dann genau diesen Pool und setzt danach wieder den Namen ein. Nur, wenn das BE es versteht (Präfix `root=zfs:` bzw. `root=ZFS=` und `/usr/share/initramfs-tools/scripts/zfs` mit GUID-Auflösung); dracut versteht es nicht, dort bleibt der Name.
+
+**Probe-Boot:** Der Zustand `bashclub/probe` zählt nur auf den ESPs der Platten des Boot-Pools (alle vdevs, also jede Mirror- bzw. RAIDZ-Platte), gelesen von der ersten mit Zustand, geschrieben auf alle (`hooks/early-setup.d/50-bashclub-probe`, nach dem Boot-Pool-Hook). ESPs fremder Platten (USB-Stick, Platte eines anderen Servers) bleiben unberührt. Ist der Boot-Pool unbestimmt (keine GUID, keine doppelten Namen), zählen die ESPs auf Platten mit einem ZFS-Pool.
+
+Grenzen: Ein blockweise kopierter Pool (dieselbe GUID) bleibt ununterscheidbar.
 
 ## Marke: Startbild, Farben, Paketname
 
