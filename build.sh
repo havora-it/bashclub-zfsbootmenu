@@ -146,10 +146,13 @@ podman run --rm -v "$here:/src:ro" -v "$brand_tmp:/brand:ro" -v "$debs:/debs:ro"
 	[ "$(grep -c "^  bashclub_unquiet\$" "$lib")" = 2 ] && [ "$(grep -c "bashclub_unquiet; zfs load-key -L prompt" "$lib")" = 2 ] \
 		&& grep -q "^  if bashclub_countdown -d" "$init" || { echo "Ruhiger Start: ZBM nicht angepasst"; exit 1; }
 	install -m 0755 /src/zbm/14-bashclub-splash /src/zbm/15-bashclub-keys /usr/share/zfsbootmenu/init.d/
+	# Hostid des Images (vom Build-Container) verwerfen, siehe zbm/19-bashclub-hostid
+	install -m 0755 /src/zbm/19-bashclub-hostid /usr/share/zfsbootmenu/init.d/
 	echo "install_items+=\" /usr/bin/chvt /usr/bin/stty /usr/bin/bashclub-fbfill /usr/share/bashclub-zfsbootmenu/splash \"" >>/etc/zfsbootmenu/dracut.conf.d/bashclub.conf
 
 	# Hooks (hooks/): Farbschema für das Textmenü; Probe-Boot mit Rückfall
-	# (bashclub-be reboot) mit den Werkzeugen dafür im Image
+	# (bashclub-be reboot) mit den Werkzeugen dafür im Image; Boot-Pool per
+	# GUID statt per Name
 	for stage in early-setup.d boot-sel.d; do
 		mkdir -p /etc/zfsbootmenu/hooks/$stage
 		install -m 0755 /src/hooks/$stage/* /etc/zfsbootmenu/hooks/$stage/
@@ -194,7 +197,9 @@ C
 	objdump -h /out/zfsbootmenu.EFI | grep -q "\.splash" || { echo "Startbild fehlt im Image"; exit 1; }
 	# Probe-Boot: Hooks und Werkzeuge im initramfs, Watchdog übersteht kexec
 	objcopy -O binary --only-section=.initrd /out/zfsbootmenu.EFI /build/initrd.img
-	for f in hooks/early-setup.d/20-bashclub-probe hooks/boot-sel.d/20-bashclub-probe usr/bin/wdctl usr/bin/udevadm; do
+	# Boot-Pool per GUID (hooks/early-setup.d/40-bashclub-bootpool) mit zdb, lsblk, od
+	for f in hooks/early-setup.d/20-bashclub-probe hooks/boot-sel.d/20-bashclub-probe hooks/early-setup.d/40-bashclub-bootpool \
+		usr/bin/wdctl usr/bin/udevadm bin/zdb bin/lsblk bin/od; do
 		lsinitrd /build/initrd.img | grep -q "$f\$" || { echo "$f fehlt im Image"; exit 1; }
 	done
 	objcopy -O binary --only-section=.cmdline /out/zfsbootmenu.EFI /build/cmdline
@@ -202,7 +207,7 @@ C
 	for arg in quiet console=tty2 fbcon=vc:2-63; do
 		grep -qw -- "$arg" /build/cmdline || { echo "Kernel-Zeile ohne $arg"; exit 1; }
 	done
-	for f in usr/bin/chvt usr/bin/bashclub-fbfill usr/share/bashclub-zfsbootmenu/splash libexec/init.d/14-bashclub-splash libexec/init.d/15-bashclub-keys; do
+	for f in usr/bin/chvt usr/bin/bashclub-fbfill usr/share/bashclub-zfsbootmenu/splash libexec/init.d/14-bashclub-splash libexec/init.d/15-bashclub-keys libexec/init.d/19-bashclub-hostid; do
 		lsinitrd /build/initrd.img | grep -q "$f\$" || { echo "$f fehlt im Image"; exit 1; }
 	done
 	lsinitrd -f usr/lib/zfsbootmenu-core.sh /build/initrd.img | grep -q "^bashclub_countdown()" || { echo "Ruhiger Start fehlt im Image"; exit 1; }

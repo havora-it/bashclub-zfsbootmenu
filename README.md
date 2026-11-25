@@ -41,6 +41,22 @@ Grenzen: Der Stub (systemd-stub) füllt den Bildschirm außerhalb des Startbilds
 
 **Stand 2026-10-23:** ZBM 3.1.0 mit OpenZFS 2.4.4 und Kernel 6.12.113+deb13 gebaut und signiert (`sbverify`: OK). Der Boot unter Secure Boot wird mit dem Installer aus `bashclub-os` geprüft.
 
+## Boot-Pool per GUID
+
+ZFSBootMenu importiert alle Pools nach Namen (`zpool import -a`). Hängt eine zweite Platte mit einem Pool desselben Namens am Rechner (eine Sicherung, die Platte eines anderen Servers mit `rpool`), gewinnt zufällig einer, und es startet womöglich das falsche System. Deshalb bestimmt der early-setup-Hook `hooks/early-setup.d/40-bashclub-bootpool` den Boot-Pool per GUID und importiert nur ihn vorab (nur lesend, wie ZFSBootMenu); `zpool import -a` lässt den anderen Pool danach am Namen scheitern, Pools mit anderen Namen kommen wie gewohnt dazu.
+
+| Quelle der GUID | Woher |
+|---|---|
+| Kernel-Zeile `bashclub.pool=<guid>` | BIOS: `syslinux.cfg` der ESP (schreibt `bashclub-zbm-update`); von Hand einmalig ergänzbar |
+| Datei `bashclub/pool` auf der Start-ESP | UEFI: `LoaderDevicePartUUID` (setzt der systemd-stub des Images) nennt die ESP; `bashclub-zbm-update` legt die Datei auf jede ESP des Boot-Pools |
+| Pool auf der Platte der Start-ESP | UEFI ohne Datei, wenn es dort genau einer ist |
+
+Ist keine GUID bestimmbar (bzw. der Pool nicht da) und tragen mehrere Pools denselben Namen, fragt ein Menü, immer sichtbar (auch beim ruhigen Start): je Pool Name, GUID, zuletzt benutzt von (Rechnername und Hostid aus dem Label) und Geräte mit Größe, Modell und Seriennummer; `s` öffnet die Notfall-Shell. Ohne doppelte Namen bleibt alles wie bei ZFSBootMenu. `ask` statt der GUID (Kernel-Zeile bzw. Datei) erzwingt das Menü.
+
+**Hostid:** ZFSBootMenu gibt seine Hostid per `spl.spl_hostid` an das gestartete System weiter. Das dracut-Modul von OpenZFS legt beim Bau immer eine `/etc/hostid` ins Image (im Container aus dessen Adresse, für jedes Image gleich, bisher `580a4a02`); `init.d/19-bashclub-hostid` verwirft sie beim Start. Der Hook übernimmt vor dem Import die Hostid aus dem Label des Boot-Pools, so bekommt das System immer die Hostid seiner Installation (`bashclub-os` vergibt je Installation eine eigene). `spl_hostid=` auf der Kernel-Zeile und `zbm.import_policy` gelten weiter.
+
+Grenzen: Ein blockweise kopierter Pool (dieselbe GUID) bleibt ununterscheidbar. Startet man im Menü bewusst eine Kopie desselben Systems (z. B. eine Sicherung per `zfs send`), während das Original angeschlossen ist, kommt der Kernel aus der Kopie, das initramfs des Systems importiert aber nach Namen bzw. aus seiner `zpool.cache` das Original.
+
 ## Marke: Startbild, Farben, Paketname
 
 Startbild, Farben des Textmenüs und Paketname sind Bauparameter. `branding/bashclub.env` beschreibt die bashclub-Marke und ist der Standard; eine andere Marke bringt eine Datei derselben Form mit und baut mit `BRAND=<datei>`:
@@ -69,7 +85,7 @@ package.sh trixie <ausgabe> <pakete>
 `bashclub-zbm-update` läuft nach jeder Installation und Aktualisierung des Pakets und, per dpkg-Trigger, wenn sich `shim-signed` oder `grub-efi-amd64-signed` ändern:
 
 - **ESPs:** alle Partitionen vom Typ ESP auf den Platten des Pools mit `bootfs`, also auch eine nach dem Tausch einer Mirror-Platte neu eingerichtete.
-- **Je ESP:** `EFI/bashclub/` (shim, mmx64, ZBM als `grubx64.efi`), `EFI/BOOT/` als Rückfall ohne NVRAM-Eintrag, `EFI/memtest/` (shim → Debians signiertes GRUB → memtest86+), `zfsbootmenu/` und – wenn die ESP für BIOS eingerichtet ist – `syslinux/syslinux.cfg` und `memtest/`. Jede Datei wird neben dem Ziel geschrieben und dann umbenannt.
+- **Je ESP:** `EFI/bashclub/` (shim, mmx64, ZBM als `grubx64.efi`), `EFI/BOOT/` als Rückfall ohne NVRAM-Eintrag, `EFI/memtest/` (shim → Debians signiertes GRUB → memtest86+), `zfsbootmenu/`, `bashclub/pool` (GUID des Boot-Pools, siehe „Boot-Pool per GUID“) und – wenn die ESP für BIOS eingerichtet ist – `syslinux/syslinux.cfg` (mit `bashclub.pool=<guid>`) und `memtest/`. Jede Datei wird neben dem Ziel geschrieben und dann umbenannt.
 - **Rückfall:** Weicht das ZBM auf der ESP vom neuen ab, wandert der alte Stand vorher nach `EFI/bashclub-backup/` bzw. `zfsbootmenu/backup/`; Booteintrag „bashclub <n> (vorige Version)“, unter BIOS beim Start Umschalt halten und `backup` eintippen.
 - **Booteinträge:** fehlende Einträge („bashclub <n>“, Rückfall, „bashclub memtest“) kommen ans Ende der Bootreihenfolge, die Reihenfolge des Admins bleibt; nur der Installer (`--install`) stellt „bashclub <n>“ nach vorn.
 - `bashclub-zbm-update --list` zeigt Stand und Einträge, ohne etwas zu ändern. Rückgabe: 0 alles aktuell, 1 eine ESP gescheitert, 2 keine aktualisiert, 3 kein Boot-Pool.
